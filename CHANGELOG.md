@@ -24,6 +24,7 @@ All notable changes to Ledgr will be documented in this file.
 - **Account-less recurring items double counted** — Recurring items without an account were counted once per account in the All Accounts forecast; they are now counted once.
 - **Late-posting bills counted twice** — Bills that post a few days after their scheduled date no longer leak into the variable spending estimate.
 - **Category trends applied to the wrong account** — Seasonal category trends are now computed from the selected accounts' transactions only.
+- **Splash screen missing from the installer** — The packaging rule that copied `splash.html` into the app did not take effect with the current electron-builder, so the splash window showed an error page on launch. The renderer build now emits `splash.html` alongside the app, which also fixes local `electron .` runs.
 - **Date-dependent test failures** — Spending velocity and cash flow optimization tests no longer fail during the first days of a month.
 
 ## [1.0.5] - 2026-02-27
