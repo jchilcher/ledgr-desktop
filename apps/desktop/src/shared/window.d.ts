@@ -234,6 +234,7 @@ export interface EnhancedCashFlowForecast {
     variableIncomeDaily: number;
     variableExpenseDaily: number;
     hasSufficientHistory: boolean;
+    includesTransfers: boolean;
   };
 }
 

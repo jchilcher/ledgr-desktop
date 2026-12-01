@@ -358,7 +358,8 @@ export class IPCHandlers {
         return decrypted || account;
       },
       getRecurringTransactionsByAccount: (accountId: string) => db.getRecurringTransactionsByAccount(accountId),
-      getTransactions: () => this.decryptTransactionsList(excludeTransfers(db.getTransactions())),
+      // Transfers are kept: single-account forecasts count them (see forecastCashFlowForAccounts)
+      getTransactions: () => this.decryptTransactionsList(db.getTransactions().filter(t => !t.isHidden)),
       getCategories: () => db.getCategories(),
       getRecurringItems: () => decryptEntityList(this.db, 'recurring_item', db.getRecurringItems(), this.currentUserId) as RecurringItem[],
     });
