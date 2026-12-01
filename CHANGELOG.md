@@ -2,6 +2,30 @@
 
 All notable changes to Ledgr will be documented in this file.
 
+## [1.0.6] - 2026-12-01
+
+### Added
+
+- **Cash flow forecast based on your actual spending** — The forecast now defaults to "Recurring + recent actual spending": it measures what you really spent and earned over a recent window, subtracts what your recurring bills and paychecks explain, and projects the remainder forward. Previously the default forecast only included recurring items, so groceries, dining, gas, and other variable spending were ignored and projections were overly optimistic.
+- **Forecast Method and Based On selectors** — Choose between recurring + recent actual spending (default), recurring + seasonal category trends, or recurring items only, and base the estimate on the last month, 3 months (default), 6 months, or 12 months. Your choice is remembered.
+- **Forecast transparency** — An info line shows what the estimate is built from (monthly spending vs. the recurring portion), and the category breakdown now includes uncategorized spending and variable income.
+
+### Changed
+
+- **Dashboard balance warnings** — Now use the same forecast method as the Cash Flow Forecast page, so variable spending is reflected, and show only the most important warning per account (first negative day, otherwise first low-balance day) instead of one per day.
+- **Single-account forecasts** — Count transfers and card payments out of that account, since they reduce its balance. Combined "All Accounts" forecasts still exclude them to avoid double counting.
+- **Variable income is estimated conservatively** — Uses a typical month over at least 3 months, so one-off deposits (tax refunds, a single large freelance payment) are not projected as monthly income. Refunds now reduce spending in their category instead of counting as income.
+- **Forecast uncertainty** — Confidence reflects only estimated (non-recurring) amounts, and the high-uncertainty warning appears once instead of on every day.
+- **All Accounts forecast** — Computed in a single pass in the main process instead of being stitched together in the UI.
+
+### Fixed
+
+- **Bills due on the 29th–31st drifting** — Monthly, quarterly, and yearly recurring items now clamp to the end of shorter months (Jan 31 → Feb 28 → Mar 31) instead of overflowing into the next month and drifting earlier over time.
+- **Account-less recurring items double counted** — Recurring items without an account were counted once per account in the All Accounts forecast; they are now counted once.
+- **Late-posting bills counted twice** — Bills that post a few days after their scheduled date no longer leak into the variable spending estimate.
+- **Category trends applied to the wrong account** — Seasonal category trends are now computed from the selected accounts' transactions only.
+- **Date-dependent test failures** — Spending velocity and cash flow optimization tests no longer fail during the first days of a month.
+
 ## [1.0.5] - 2026-02-27
 
 ### Fixed
