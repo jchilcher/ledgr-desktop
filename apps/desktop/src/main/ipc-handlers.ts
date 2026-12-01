@@ -2853,12 +2853,15 @@ export class IPCHandlers {
       });
     });
 
-    secureHandle('cashflow:forecastEnhanced', (_event, accountId: string, options: {
+    secureHandle('cashflow:forecastEnhanced', (_event, accountId: string | string[], options: {
       forecastDays: number;
       granularity?: 'daily' | 'weekly' | 'monthly';
       includeCategoryTrends?: boolean;
+      selectedCategoryIds?: string[];
       trendDampeningFactor?: number;
       historyMonths?: number;
+      spendingModel?: 'recurring' | 'historical' | 'trends';
+      lookbackDays?: number;
     }, lowBalanceThreshold?: number) => {
       return this.enhancedCashFlowEngine.forecastCashFlowEnhanced(
         accountId,

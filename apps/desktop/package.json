@@ -20,6 +20,7 @@
     "dist:msi": "node scripts/build-msi.js",
     "start": "electron .",
     "test": "jest",
+    "test:electron": "node scripts/jest-electron.js",
     "seed": "tsc -p tsconfig.main.json && electron --no-sandbox dist/main/scripts/seed-dev-data.js",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix"

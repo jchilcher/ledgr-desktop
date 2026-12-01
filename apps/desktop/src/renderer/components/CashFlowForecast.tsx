@@ -2,7 +2,9 @@ import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { Account, Category } from '../../shared/types';
 import type {
   EnhancedBalanceProjection,
+  EnhancedCashFlowForecast,
   ForecastGranularity,
+  SpendingModel,
 } from '../../shared/window.d';
 import {
   XAxis,
@@ -21,6 +23,12 @@ import SankeyDiagram from './SankeyDiagram';
 import WhatIfPanel from './WhatIfPanel';
 import { useHousehold } from '../contexts/HouseholdContext';
 import type { WhatIfProjectionPoint } from '../hooks/useWhatIfProjections';
+import {
+  LOOKBACK_OPTIONS,
+  readStoredLookbackDays,
+  readStoredSpendingModel,
+  storeForecastPreferences,
+} from '../forecastPreferences';
 
 interface CashFlowProjection {
   date: string;
@@ -55,13 +63,38 @@ interface CashFlowForecastResult {
     totalRecurringIncome: number;
     totalRecurringExpenses: number;
     totalTrendExpenses: number;
+    totalVariableIncome: number;
     averageConfidence: number;
   };
   granularity?: ForecastGranularity;
   includedCategoryTrends?: boolean;
+  spendingModel?: SpendingModel;
+  baseline?: EnhancedCashFlowForecast['baseline'];
 }
 
 const ALL_ACCOUNTS = '__all__';
+// Synthetic keys for variable flow that has no category
+const UNCATEGORIZED_EXPENSE = '__uncategorized_expense__';
+const UNCATEGORIZED_INCOME = '__uncategorized_income__';
+
+const SPENDING_MODELS: Array<{ value: SpendingModel; label: string; description: string }> = [
+  {
+    value: 'historical',
+    label: 'Recurring + recent actual spending',
+    description: 'Adds the spending and income you actually had recently that recurring items do not explain',
+  },
+  {
+    value: 'trends',
+    label: 'Recurring + seasonal category trends',
+    description: 'Adds long-term per-category projections with seasonality (best for multi-year forecasts)',
+  },
+  {
+    value: 'recurring',
+    label: 'Recurring items only',
+    description: 'Only scheduled bills, subscriptions and paychecks (optimistic if you have variable spending)',
+  },
+];
+
 
 // Forecast period options with labels
 const FORECAST_PERIODS = [
@@ -260,7 +293,10 @@ const CashFlowForecast: React.FC = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [selectedAccountId, setSelectedAccountId] = useState<string>(ALL_ACCOUNTS);
   const [forecastDays, setForecastDays] = useState<number>(90);
-  const [includeCategoryTrends, setIncludeCategoryTrends] = useState<boolean>(false);
+  const [spendingModel, setSpendingModel] = useState<SpendingModel>(readStoredSpendingModel);
+  const [lookbackDays, setLookbackDays] = useState<number>(readStoredLookbackDays);
+  // Rendering below treats any variable-flow model like the former "trends" toggle
+  const includeCategoryTrends = spendingModel !== 'recurring';
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
   const [forecast, setForecast] = useState<CashFlowForecastResult | null>(null);
@@ -284,6 +320,10 @@ const CashFlowForecast: React.FC = () => {
     });
   }, []);
 
+  useEffect(() => {
+    storeForecastPreferences(spendingModel, lookbackDays);
+  }, [spendingModel, lookbackDays]);
+
   const loadAccounts = useCallback(async () => {
     const [allAccounts, allCategories] = await Promise.all([
       window.api.accounts.getAll(),
@@ -300,283 +340,87 @@ const CashFlowForecast: React.FC = () => {
 
     setLoading(true);
     try {
-      // Use enhanced API for longer forecasts or when trends are enabled
-      const useEnhancedApi = forecastDays > 365 || includeCategoryTrends;
+      // One call for single or combined accounts: the engine scopes recurring
+      // items and transaction history to the selected accounts.
+      const accountIds = selectedAccountId === ALL_ACCOUNTS
+        ? accounts.map(a => a.id)
+        : selectedAccountId;
+      const result = await window.api.cashflow.forecastEnhanced(accountIds, {
+        forecastDays,
+        spendingModel,
+        lookbackDays,
+        selectedCategoryIds: spendingModel === 'trends' && selectedCategoryIds.length > 0
+          ? selectedCategoryIds
+          : undefined,
+      });
 
-      if (useEnhancedApi) {
-        if (selectedAccountId === ALL_ACCOUNTS) {
-          // Aggregate enhanced forecasts across all accounts
-          const allForecasts = await Promise.all(
-            accounts.map((acc, index) => window.api.cashflow.forecastEnhanced(acc.id, {
-              forecastDays,
-              includeCategoryTrends: includeCategoryTrends && index === 0,
-              selectedCategoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
-            }))
-          );
+      const toDateStr = (d: Date | string) =>
+        typeof d === 'string' ? d.split('T')[0] : new Date(d).toISOString().split('T')[0];
 
-          const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
-          const projectionsByDate = new Map<string, CashFlowProjection>();
-
-          // Aggregate projections from all accounts
-          for (const result of allForecasts) {
-            for (const p of result.projections) {
-              const dateStr = typeof p.date === 'string' ? p.date : new Date(p.date).toISOString().split('T')[0];
-              const existing = projectionsByDate.get(dateStr);
-
-              const income = p.transactions.filter(t => t.amount > 0).reduce((sum, t) => sum + t.amount, 0);
-              const expenses = Math.abs(p.transactions.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0));
-              const txns = p.transactions.map(t => ({
-                description: t.description,
-                amount: t.amount,
-                categoryName: '',
-                categoryId: t.categoryId,
-                source: t.source,
-              }));
-
-              if (existing) {
-                existing.income += income;
-                existing.expenses += expenses;
-                existing.recurringTotal = (existing.recurringTotal || 0) + (p.recurringTotal || 0);
-                existing.trendTotal = (existing.trendTotal || 0) + (p.trendTotal || 0);
-                existing.transactions.push(...txns);
-                // Average confidence across accounts
-                if (existing.confidence !== undefined && p.confidence !== undefined) {
-                  existing.confidence = (existing.confidence + p.confidence) / 2;
-                }
-              } else {
-                projectionsByDate.set(dateStr, {
-                  date: dateStr,
-                  balance: 0, // Will be calculated after sorting
-                  balanceLower: undefined,
-                  balanceUpper: undefined,
-                  income,
-                  expenses,
-                  recurringTotal: p.recurringTotal,
-                  trendTotal: p.trendTotal,
-                  confidence: p.confidence,
-                  transactions: txns,
-                });
-              }
-            }
+      setForecast({
+        accountId: selectedAccountId,
+        accountName: selectedAccountId === ALL_ACCOUNTS
+          ? 'All Accounts'
+          : accounts.find(a => a.id === selectedAccountId)?.name || 'Unknown',
+        currentBalance: result.startingBalance,
+        granularity: result.granularity,
+        includedCategoryTrends: result.includedCategoryTrends,
+        spendingModel: result.spendingModel,
+        baseline: result.baseline,
+        projections: result.projections.map((p: EnhancedBalanceProjection) => {
+          let income = 0;
+          let expenses = 0;
+          for (const t of p.transactions) {
+            if (t.amount > 0) income += t.amount;
+            else expenses -= t.amount;
           }
-
-          // Sort projections by date and calculate running balance
-          const sortedProjections = Array.from(projectionsByDate.values())
-            .sort((a, b) => a.date.localeCompare(b.date));
-
-          let runningBalance = totalBalance;
-          for (const projection of sortedProjections) {
-            runningBalance += projection.income - projection.expenses;
-            projection.balance = runningBalance;
-            // Calculate confidence bounds (±10% based on confidence)
-            if (projection.confidence !== undefined) {
-              const uncertainty = (1 - projection.confidence) * 0.1 * Math.abs(runningBalance);
-              projection.balanceLower = runningBalance - uncertainty;
-              projection.balanceUpper = runningBalance + uncertainty;
-            }
-          }
-
-          // Aggregate warnings from all accounts and add new ones
-          const allWarnings: CashFlowForecastResult['warnings'] = [];
-          const seenWarningDates = new Set<string>();
-
-          // Add warnings based on aggregated projections
-          for (const projection of sortedProjections) {
-            if (projection.balance < 0 && !seenWarningDates.has(`negative-${projection.date}`)) {
-              allWarnings.push({ date: projection.date, type: 'negative', balance: projection.balance });
-              seenWarningDates.add(`negative-${projection.date}`);
-            } else if (projection.balance < 50000 && projection.balance >= 0 && !seenWarningDates.has(`low-${projection.date}`)) {
-              allWarnings.push({ date: projection.date, type: 'low', balance: projection.balance });
-              seenWarningDates.add(`low-${projection.date}`);
-            }
-            if (projection.confidence !== undefined && projection.confidence < 0.5 && !seenWarningDates.has(`uncertainty-${projection.date}`)) {
-              allWarnings.push({ date: projection.date, type: 'uncertainty', balance: projection.balance });
-              seenWarningDates.add(`uncertainty-${projection.date}`);
-            }
-          }
-
-          // Aggregate summary totals
-          const aggregatedSummary = {
-            totalRecurringIncome: allForecasts.reduce((sum, r) => sum + r.summary.totalRecurringIncome, 0),
-            totalRecurringExpenses: allForecasts.reduce((sum, r) => sum + r.summary.totalRecurringExpenses, 0),
-            totalTrendExpenses: allForecasts.reduce((sum, r) => sum + r.summary.totalTrendExpenses, 0),
-            averageConfidence: allForecasts.reduce((sum, r) => sum + r.summary.averageConfidence, 0) / allForecasts.length,
-          };
-
-          setForecast({
-            accountId: ALL_ACCOUNTS,
-            accountName: 'All Accounts',
-            currentBalance: totalBalance,
-            granularity: allForecasts[0]?.granularity,
-            includedCategoryTrends: allForecasts[0]?.includedCategoryTrends,
-            projections: sortedProjections,
-            warnings: allWarnings,
-            summary: aggregatedSummary,
-          });
-        } else {
-          // Single account - use enhanced cashflow forecast
-          const result = await window.api.cashflow.forecastEnhanced(selectedAccountId, {
-            forecastDays,
-            includeCategoryTrends,
-            selectedCategoryIds: selectedCategoryIds.length > 0 ? selectedCategoryIds : undefined,
-          });
-
-          // Transform enhanced result to component interface
-          const transformedForecast: CashFlowForecastResult = {
-            accountId: result.accountId,
-            accountName: accounts.find(a => a.id === selectedAccountId)?.name || 'Unknown',
-            currentBalance: result.startingBalance,
-            granularity: result.granularity,
-            includedCategoryTrends: result.includedCategoryTrends,
-            projections: result.projections.map((p: EnhancedBalanceProjection) => ({
-              date: typeof p.date === 'string' ? p.date : new Date(p.date).toISOString().split('T')[0],
-              balance: p.balance,
-              balanceLower: p.balanceLower,
-              balanceUpper: p.balanceUpper,
-              confidence: p.confidence,
-              recurringTotal: p.recurringTotal,
-              trendTotal: p.trendTotal,
-              income: p.transactions.filter(t => t.amount > 0).reduce((sum, t) => sum + t.amount, 0),
-              expenses: Math.abs(p.transactions.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0)),
-              transactions: p.transactions.map(t => ({
-                description: t.description,
-                amount: t.amount,
-                categoryName: '',
-                categoryId: t.categoryId,
-                source: t.source,
-              })),
-            })),
-            warnings: result.warnings.map(w => ({
-              date: typeof w.date === 'string' ? w.date : new Date(w.date).toISOString().split('T')[0],
-              type: w.type === 'negative_balance' ? 'negative' as const :
-                    w.type === 'high_uncertainty' ? 'uncertainty' as const : 'low' as const,
-              balance: w.balance,
-            })),
-            summary: {
-              totalRecurringIncome: result.summary.totalRecurringIncome,
-              totalRecurringExpenses: result.summary.totalRecurringExpenses,
-              totalTrendExpenses: result.summary.totalTrendExpenses,
-              averageConfidence: result.summary.averageConfidence,
-            },
-          };
-
-          setForecast(transformedForecast);
-        }
-      } else {
-        // Use standard API for shorter forecasts
-        const startDate = new Date().toISOString().split('T')[0];
-        const endDate = new Date(Date.now() + forecastDays * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-
-        if (selectedAccountId === ALL_ACCOUNTS) {
-          const allForecasts = await Promise.all(
-            accounts.map(acc => window.api.cashflow.forecast(acc.id, startDate, endDate))
-          );
-
-          const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
-          const projectionsByDate = new Map<string, CashFlowProjection>();
-
-          for (const result of allForecasts) {
-            for (const p of result.projections) {
-              const dateStr = typeof p.date === 'string' ? p.date : new Date(p.date).toISOString().split('T')[0];
-              const existing = projectionsByDate.get(dateStr);
-
-              const income = p.transactions.filter(t => t.amount > 0).reduce((sum, t) => sum + t.amount, 0);
-              const expenses = Math.abs(p.transactions.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0));
-              const txns = p.transactions.map(t => ({
-                description: t.description,
-                amount: t.amount,
-                categoryName: '',
-                source: 'recurring' as const,
-              }));
-
-              if (existing) {
-                existing.income += income;
-                existing.expenses += expenses;
-                existing.transactions.push(...txns);
-              } else {
-                projectionsByDate.set(dateStr, {
-                  date: dateStr,
-                  balance: 0,
-                  income,
-                  expenses,
-                  transactions: txns,
-                });
-              }
-            }
-          }
-
-          const sortedProjections = Array.from(projectionsByDate.values())
-            .sort((a, b) => a.date.localeCompare(b.date));
-
-          let runningBalance = totalBalance;
-          for (const projection of sortedProjections) {
-            runningBalance += projection.income - projection.expenses;
-            projection.balance = runningBalance;
-          }
-
-          const allWarnings: CashFlowForecastResult['warnings'] = [];
-          for (const projection of sortedProjections) {
-            if (projection.balance < 0) {
-              allWarnings.push({ date: projection.date, type: 'negative', balance: projection.balance });
-            } else if (projection.balance < 50000) {
-              allWarnings.push({ date: projection.date, type: 'low', balance: projection.balance });
-            }
-          }
-
-          setForecast({
-            accountId: ALL_ACCOUNTS,
-            accountName: 'All Accounts',
-            currentBalance: totalBalance,
-            projections: sortedProjections,
-            warnings: allWarnings,
-          });
-        } else {
-          const result = await window.api.cashflow.forecast(selectedAccountId, startDate, endDate);
-          const account = await window.api.accounts.getById(selectedAccountId);
-          const accountName = account ? account.name : 'Unknown';
-
-          const transformedForecast: CashFlowForecastResult = {
-            accountId: result.accountId,
-            accountName,
-            currentBalance: result.startingBalance,
-            projections: result.projections.map(p => ({
-              date: typeof p.date === 'string' ? p.date : new Date(p.date).toISOString().split('T')[0],
-              balance: p.balance,
-              income: p.transactions.filter(t => t.amount > 0).reduce((sum, t) => sum + t.amount, 0),
-              expenses: Math.abs(p.transactions.filter(t => t.amount < 0).reduce((sum, t) => sum + t.amount, 0)),
-              transactions: p.transactions.map(t => ({
-                description: t.description,
-                amount: t.amount,
-                categoryName: '',
-                source: 'recurring' as const,
-              })),
-            })),
-            warnings: result.warnings.map(w => ({
-              date: typeof w.date === 'string' ? w.date : new Date(w.date).toISOString().split('T')[0],
-              type: w.type === 'negative_balance' ? 'negative' as const : 'low' as const,
-              balance: w.balance,
+          return {
+            date: toDateStr(p.date),
+            balance: p.balance,
+            balanceLower: p.balanceLower,
+            balanceUpper: p.balanceUpper,
+            confidence: p.confidence,
+            recurringTotal: p.recurringTotal,
+            trendTotal: p.trendTotal,
+            income,
+            expenses,
+            transactions: p.transactions.map(t => ({
+              description: t.description,
+              amount: t.amount,
+              categoryName: '',
+              categoryId: t.categoryId,
+              source: t.source,
             })),
           };
-
-          setForecast(transformedForecast);
-        }
-      }
+        }),
+        warnings: result.warnings.map(w => ({
+          date: toDateStr(w.date),
+          type: w.type === 'negative_balance' ? 'negative' as const :
+                w.type === 'high_uncertainty' ? 'uncertainty' as const : 'low' as const,
+          balance: w.balance,
+        })),
+        summary: {
+          totalRecurringIncome: result.summary.totalRecurringIncome,
+          totalRecurringExpenses: result.summary.totalRecurringExpenses,
+          totalTrendExpenses: result.summary.totalTrendExpenses,
+          totalVariableIncome: result.summary.totalVariableIncome ?? 0,
+          averageConfidence: result.summary.averageConfidence,
+        },
+      });
     } catch (error) {
       console.error('Error loading forecast:', error);
     } finally {
       setLoading(false);
     }
-  }, [selectedAccountId, forecastDays, includeCategoryTrends, selectedCategoryIds, accounts]);
+  }, [selectedAccountId, forecastDays, spendingModel, lookbackDays, selectedCategoryIds, accounts]);
 
   useEffect(() => {
     loadAccounts();
   }, [loadAccounts, householdFilter]);
 
   useEffect(() => {
-    if (accounts.length > 0) {
-      loadForecast();
-    }
-  }, [accounts, selectedAccountId, forecastDays, includeCategoryTrends, selectedCategoryIds, loadForecast]);
+    loadForecast();
+  }, [loadForecast]);
 
   const formatCurrency = (amountInCents: number): string => {
     if (amountInCents == null || isNaN(amountInCents)) return '$0.00';
@@ -662,8 +506,7 @@ const CashFlowForecast: React.FC = () => {
       {subTab === 'forecast' && (<>
       <h2>Cash Flow Forecast</h2>
       <p style={{ color: 'var(--color-text-muted)', marginBottom: '20px' }}>
-        Project your account balance based on recurring transactions
-        {includeCategoryTrends && ' and spending trends'}
+        {SPENDING_MODELS.find(m => m.value === spendingModel)?.description}
       </p>
 
       {/* Controls */}
@@ -706,21 +549,40 @@ const CashFlowForecast: React.FC = () => {
           </select>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', paddingBottom: '4px' }}>
-          <input
-            type="checkbox"
-            id="include-trends"
-            checked={includeCategoryTrends}
-            onChange={(e) => setIncludeCategoryTrends(e.target.checked)}
-            style={{ width: '18px', height: '18px' }}
-          />
-          <label htmlFor="include-trends" style={{ fontWeight: 'bold', cursor: 'pointer' }}>
-            Include Category Spending Trends
+        <div>
+          <label htmlFor="spending-model" style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
+            Forecast Method
           </label>
+          <select
+            id="spending-model"
+            value={spendingModel}
+            onChange={(e) => setSpendingModel(e.target.value as SpendingModel)}
+          >
+            {SPENDING_MODELS.map(m => (
+              <option key={m.value} value={m.value}>{m.label}</option>
+            ))}
+          </select>
         </div>
 
-        {/* Category Picker - shown when trends are enabled */}
-        {includeCategoryTrends && (
+        {spendingModel === 'historical' && (
+          <div>
+            <label htmlFor="lookback-days" style={{ display: 'block', marginBottom: '5px', fontWeight: 'bold' }}>
+              Based On
+            </label>
+            <select
+              id="lookback-days"
+              value={lookbackDays}
+              onChange={(e) => setLookbackDays(Number(e.target.value))}
+            >
+              {LOOKBACK_OPTIONS.map(o => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Category Picker - only applies to the seasonal trends model */}
+        {spendingModel === 'trends' && (
           <div style={{ position: 'relative' }}>
             <button
               onClick={() => setShowCategoryPicker(!showCategoryPicker)}
@@ -992,9 +854,17 @@ const CashFlowForecast: React.FC = () => {
               <strong>Confidence:</strong> {(forecast.summary.averageConfidence * 100).toFixed(0)}%
             </span>
           )}
-          {forecast.includedCategoryTrends && (
+          {forecast.spendingModel === 'trends' && (
             <span style={{ color: 'var(--color-info)' }}>
               Category trends included
+            </span>
+          )}
+          {forecast.baseline && (
+            <span style={{ color: 'var(--color-info)' }}>
+              Based on {forecast.baseline.effectiveDays} days of history: spent ~
+              {formatCurrency((forecast.baseline.actualExpenses / forecast.baseline.effectiveDays) * 30)}/mo, of which ~
+              {formatCurrency((forecast.baseline.expectedRecurringExpenses / forecast.baseline.effectiveDays) * 30)}/mo is recurring
+              {!forecast.baseline.hasSufficientHistory && ' (limited history, estimate may be rough)'}
             </span>
           )}
         </div>
@@ -1053,11 +923,7 @@ const CashFlowForecast: React.FC = () => {
                 <div className="card-title">Income & Expense Breakdown</div>
                 <div style={{ fontSize: '13px' }}>
                   {(() => {
-                    // Calculate trend income from projections
-                    const trendIncome = forecast.projections.reduce((sum, p) =>
-                      sum + p.transactions
-                        .filter(t => t.source === 'trend' && t.amount > 0)
-                        .reduce((s, t) => s + t.amount, 0), 0);
+                    const trendIncome = forecast.summary.totalVariableIncome;
 
                     const netRecurring = forecast.summary.totalRecurringIncome - forecast.summary.totalRecurringExpenses;
                     const netWithTrends = netRecurring + trendIncome - forecast.summary.totalTrendExpenses;
@@ -1109,7 +975,7 @@ const CashFlowForecast: React.FC = () => {
                             fontWeight: 600,
                             color: netWithTrends >= 0 ? 'var(--color-success)' : 'var(--color-danger)',
                           }}>
-                            Net with Trends: ~{formatCurrency(netWithTrends)}
+                            Projected Net: ~{formatCurrency(netWithTrends)}
                           </div>
                         )}
                       </>
@@ -1127,7 +993,9 @@ const CashFlowForecast: React.FC = () => {
                 Variable Spending by Category
               </h3>
               <p style={{ margin: '0 0 15px 0', fontSize: '13px', color: 'var(--color-text-muted)' }}>
-                Projected spending beyond your recurring transactions (based on historical patterns)
+                {spendingModel === 'historical'
+                  ? `Spending and income beyond your recurring items, based on your actual transactions over the ${LOOKBACK_OPTIONS.find(o => o.value === lookbackDays)?.label.toLowerCase() ?? 'recent period'}`
+                  : 'Projected spending beyond your recurring transactions (based on historical patterns)'}
               </p>
 
               {(() => {
@@ -1146,12 +1014,15 @@ const CashFlowForecast: React.FC = () => {
                 // Process all transactions from projections
                 forecast.projections.forEach(projection => {
                   projection.transactions
-                    .filter(t => t.source === 'trend' && t.categoryId)
+                    .filter(t => t.source === 'trend')
                     .forEach(txn => {
-                      const categoryId = txn.categoryId!;
-                      const category = categoryMap.get(categoryId);
+                      const categoryId = txn.categoryId
+                        ?? (txn.amount >= 0 ? UNCATEGORIZED_INCOME : UNCATEGORIZED_EXPENSE);
+                      const category = txn.categoryId
+                        ? categoryMap.get(txn.categoryId)
+                        : { name: txn.amount >= 0 ? 'Other income' : 'Uncategorized', color: '#9ca3af' };
 
-                      if (category && (selectedCategoryIds.length === 0 || selectedCategoryIds.includes(categoryId))) {
+                      if (category && (spendingModel !== 'trends' || selectedCategoryIds.length === 0 || selectedCategoryIds.includes(categoryId))) {
                         const existing = categoryTotals.get(categoryId);
                         if (existing) {
                           existing.amount += txn.amount;
