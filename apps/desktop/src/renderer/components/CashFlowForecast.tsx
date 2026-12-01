@@ -864,6 +864,7 @@ const CashFlowForecast: React.FC = () => {
               Based on {forecast.baseline.effectiveDays} days of history: spent ~
               {formatCurrency((forecast.baseline.actualExpenses / forecast.baseline.effectiveDays) * 30)}/mo, of which ~
               {formatCurrency((forecast.baseline.expectedRecurringExpenses / forecast.baseline.effectiveDays) * 30)}/mo is recurring
+              {forecast.baseline.includesTransfers && ' (includes transfers and card payments from this account)'}
               {!forecast.baseline.hasSufficientHistory && ' (limited history, estimate may be rough)'}
             </span>
           )}
@@ -1548,7 +1549,7 @@ const CashFlowForecast: React.FC = () => {
                                     )}
                                     {projection.trendTotal !== undefined && projection.trendTotal !== 0 && (
                                       <div>
-                                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>From Trends (estimated)</span>
+                                        <span style={{ fontSize: '12px', color: 'var(--color-text-muted)' }}>Variable (estimated)</span>
                                         <div style={{ fontSize: '18px', fontWeight: 600, color: 'var(--color-warning)' }}>
                                           ~{formatCurrency(Math.abs(projection.trendTotal))}
                                         </div>
