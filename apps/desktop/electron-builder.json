@@ -27,10 +27,6 @@
     {
       "from": "../../node_modules/@ledgr/core/package.json",
       "to": "node_modules/@ledgr/core/package.json"
-    },
-    {
-      "from": "src/renderer/splash.html",
-      "to": "dist/renderer/splash.html"
     }
   ],
   "asarUnpack": [
