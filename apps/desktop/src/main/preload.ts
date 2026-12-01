@@ -330,12 +330,16 @@ contextBridge.exposeInMainWorld('api', {
     projectTransactions: (accountId: string, startDate: string, endDate: string) =>
       ipcRenderer.invoke('cashflow:projectTransactions', accountId, startDate, endDate),
     // Enhanced cashflow with category trends (5-year support)
-    forecastEnhanced: (accountId: string, options: {
+    // accountId may be an array to forecast the combined balance of several accounts
+    forecastEnhanced: (accountId: string | string[], options: {
       forecastDays: number;
       granularity?: 'daily' | 'weekly' | 'monthly';
       includeCategoryTrends?: boolean;
+      selectedCategoryIds?: string[];
       trendDampeningFactor?: number;
       historyMonths?: number;
+      spendingModel?: 'recurring' | 'historical' | 'trends';
+      lookbackDays?: number;
     }, lowBalanceThreshold?: number) =>
       ipcRenderer.invoke('cashflow:forecastEnhanced', accountId, options, lowBalanceThreshold),
   },

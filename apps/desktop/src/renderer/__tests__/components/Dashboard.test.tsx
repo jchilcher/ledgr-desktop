@@ -92,7 +92,7 @@ describe('Dashboard', () => {
     ])
     mockApi.reimbursements.getAll.mockResolvedValue([])
     mockApi.splits.getByTransactionIds.mockResolvedValue([])
-    mockApi.cashflow.forecast.mockResolvedValue({
+    mockApi.cashflow.forecastEnhanced.mockResolvedValue({
       accountId: '1',
       startingBalance: 500000,
       warnings: [],
@@ -246,7 +246,7 @@ describe('Dashboard', () => {
   })
 
   it('displays balance warnings when present', async () => {
-    mockApi.cashflow.forecast.mockResolvedValue({
+    mockApi.cashflow.forecastEnhanced.mockResolvedValue({
       accountId: '1',
       startingBalance: 500000,
       warnings: [
@@ -266,5 +266,44 @@ describe('Dashboard', () => {
       const warningElements = screen.queryAllByText(/Account will go negative/)
       expect(warningElements.length).toBeGreaterThan(0)
     })
+  })
+
+  it('requests the forecast with the saved spending model', async () => {
+    localStorage.setItem('cashflowForecast.spendingModel', 'historical')
+    localStorage.setItem('cashflowForecast.lookbackDays', '30')
+
+    renderWithProviders(<Dashboard onNavigate={mockNavigate} />)
+
+    await waitFor(() => {
+      expect(mockApi.cashflow.forecastEnhanced).toHaveBeenCalledWith(
+        expect.any(String),
+        { forecastDays: 30, spendingModel: 'historical', lookbackDays: 30 }
+      )
+    })
+    localStorage.clear()
+  })
+
+  it('shows only the most severe warning per account', async () => {
+    mockApi.cashflow.forecastEnhanced.mockResolvedValue({
+      accountId: '1',
+      startingBalance: 500000,
+      warnings: [
+        { type: 'low_balance', date: new Date('2025-02-01'), balance: 10000, message: 'Low on Feb 1' },
+        { type: 'low_balance', date: new Date('2025-02-02'), balance: 5000, message: 'Low on Feb 2' },
+        { type: 'negative_balance', date: new Date('2025-02-04'), balance: -2000, message: 'Negative on Feb 4' },
+        { type: 'negative_balance', date: new Date('2025-02-05'), balance: -4000, message: 'Negative on Feb 5' },
+        { type: 'high_uncertainty', date: new Date('2025-02-06'), balance: -4000, message: 'Uncertain' },
+      ],
+      projections: [],
+    })
+
+    renderWithProviders(<Dashboard onNavigate={mockNavigate} />)
+
+    await waitFor(() => {
+      expect(screen.queryAllByText(/Negative on Feb 4/).length).toBeGreaterThan(0)
+    })
+    expect(screen.queryByText(/Negative on Feb 5/)).toBeNull()
+    expect(screen.queryByText(/Low on Feb/)).toBeNull()
+    expect(screen.queryByText(/Uncertain/)).toBeNull()
   })
 })

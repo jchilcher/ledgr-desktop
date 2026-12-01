@@ -133,6 +133,13 @@ export interface ExportResult {
 // Extended Forecast Types (5-Year Support)
 export type ForecastGranularity = 'daily' | 'weekly' | 'monthly';
 
+/**
+ * 'recurring'  = recurring items only
+ * 'historical' = recurring items + variable spending/income from recent actual transactions
+ * 'trends'     = recurring items + seasonal category trend projections
+ */
+export type SpendingModel = 'recurring' | 'historical' | 'trends';
+
 export interface ExtendedForecastOptions {
   forecastDays: number;
   granularity?: ForecastGranularity;
@@ -140,6 +147,8 @@ export interface ExtendedForecastOptions {
   selectedCategoryIds?: string[]; // specific categories to include in trends (all if empty/undefined)
   trendDampeningFactor?: number;
   historyMonths?: number;
+  spendingModel?: SpendingModel;
+  lookbackDays?: number; // history window for the 'historical' model (default 90)
 }
 
 export interface CategoryTrendProjection {
@@ -208,9 +217,23 @@ export interface EnhancedCashFlowForecast {
     totalRecurringIncome: number;
     totalRecurringExpenses: number;
     totalTrendExpenses: number;
+    totalVariableIncome: number;
     averageConfidence: number;
     lowestBalance: number;
     lowestBalanceDate: Date | null;
+  };
+  spendingModel: SpendingModel;
+  accountIds: string[];
+  baseline?: {
+    lookbackDays: number;
+    effectiveDays: number;
+    actualIncome: number;
+    actualExpenses: number;
+    expectedRecurringIncome: number;
+    expectedRecurringExpenses: number;
+    variableIncomeDaily: number;
+    variableExpenseDaily: number;
+    hasSufficientHistory: boolean;
   };
 }
 
@@ -428,7 +451,7 @@ export interface API {
       source: 'recurring';
     }>>;
     // Enhanced cashflow with category trends (5-year support)
-    forecastEnhanced: (accountId: string, options: ExtendedForecastOptions, lowBalanceThreshold?: number) => Promise<EnhancedCashFlowForecast>;
+    forecastEnhanced: (accountId: string | string[], options: ExtendedForecastOptions, lowBalanceThreshold?: number) => Promise<EnhancedCashFlowForecast>;
   };
 
   ofx: {

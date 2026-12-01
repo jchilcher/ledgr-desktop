@@ -5,6 +5,7 @@ import 'react-resizable/css/styles.css';
 import { Account, Transaction, Category, TransactionSplit, SavingsGoalAlert, RecurringItem, SafeToSpendResult, AgeOfMoneyResult } from '../../shared/types';
 import EmptyState from './EmptyState';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { readStoredLookbackDays, readStoredSpendingModel } from '../forecastPreferences';
 
 const ResponsiveGridLayout = WidthProvider(Responsive);
 
@@ -13,6 +14,18 @@ type ResponsiveLayouts = Layouts;
 
 interface DashboardProps {
   onNavigate: (view: string, accountId?: string) => void;
+}
+
+/**
+ * Reduce a forecast's day-by-day warnings to the one that matters most:
+ * the first day the balance goes negative, else the first low-balance day.
+ */
+function mostSevereWarning<W extends { type: string; date: Date | string }>(warnings: W[]): W | null {
+  const byDate = (a: W, b: W) => new Date(a.date).getTime() - new Date(b.date).getTime();
+  const negative = warnings.filter(w => w.type === 'negative_balance').sort(byDate);
+  if (negative.length > 0) return negative[0];
+  const low = warnings.filter(w => w.type === 'low_balance').sort(byDate);
+  return low[0] ?? null;
 }
 
 interface BalanceWarning {
@@ -342,12 +355,17 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
       // Fetch forecast warnings
       try {
-        const today = new Date().toISOString().split('T')[0];
-        const thirtyDaysOut = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+        // Same forecast method as the Cash Flow Forecast page, so variable
+        // spending (not just recurring bills) is reflected in the warnings
+        const forecastOptions = {
+          forecastDays: 30,
+          spendingModel: readStoredSpendingModel(),
+          lookbackDays: readStoredLookbackDays(),
+        };
 
         const forecastResults = await Promise.all(
           visibleAccounts.map((account: Account) =>
-            window.api.cashflow.forecast(account.id, today, thirtyDaysOut)
+            window.api.cashflow.forecastEnhanced(account.id, forecastOptions)
               .then((result) => ({ account, result }))
               .catch(() => null)
           )
@@ -356,15 +374,15 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         const warnings: BalanceWarning[] = [];
         for (const entry of forecastResults) {
           if (!entry) continue;
-          for (const w of entry.result.warnings) {
-            warnings.push({
-              accountName: entry.account.name,
-              type: w.type,
-              date: new Date(w.date),
-              balance: w.balance,
-              message: w.message,
-            });
-          }
+          const w = mostSevereWarning(entry.result.warnings);
+          if (!w || (w.type !== 'negative_balance' && w.type !== 'low_balance')) continue;
+          warnings.push({
+            accountName: entry.account.name,
+            type: w.type,
+            date: new Date(w.date),
+            balance: w.balance,
+            message: w.message,
+          });
         }
 
         warnings.sort((a, b) => {
