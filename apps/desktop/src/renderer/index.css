@@ -107,6 +107,30 @@
   color-scheme: dark;
 }
 
+/* Aliases for token names used by some components but never defined
+   (they rendered transparent/unstyled). Declared next to [data-theme] so
+   they resolve against the active theme's values. */
+:root, [data-theme] {
+  --color-surface-alt: var(--color-surface-raised);
+  --color-surface-hover: var(--color-border);
+  --color-hover: var(--color-border);
+  --color-bg-secondary: var(--color-surface-raised);
+  --color-border-light: var(--color-border);
+  --color-error: var(--color-danger);
+  --color-danger-border: var(--color-danger);
+  --color-success-border: var(--color-success);
+  --color-info-text: var(--color-info);
+  --color-warning-text: var(--color-warning);
+  --radius-full: 9999px;
+  --accent: var(--color-primary);
+  --bg-primary: var(--color-bg);
+  --bg-secondary: var(--color-surface);
+  --bg-tertiary: var(--color-surface-raised);
+  --border: var(--color-border);
+  --text-primary: var(--color-text);
+  --text-secondary: var(--color-text-muted);
+}
+
 * {
   margin: 0;
   padding: 0;

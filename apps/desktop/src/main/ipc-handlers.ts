@@ -81,6 +81,7 @@ import {
   PaycheckBudgetViewInput,
   generatePayments,
   matchTransaction,
+  findTransferPairs,
 } from '@ledgr/core';
 import { priceStorage } from './storage/priceStorage';
 import { importTransactionsFromFile } from './import-handler';
@@ -130,6 +131,7 @@ import {
   type CashFlowEvent,
 } from '@ledgr/core';
 import type { PerformanceOptions } from '../shared/types';
+import { parseDateInput, endOfDateInput, toDateInputValue } from '../shared/dates';
 
 // Module-level lock-state getter for secureHandle lock guard
 let isLockedRef: (() => boolean) | null = null;
@@ -778,6 +780,35 @@ export class IPCHandlers {
       return this.db.bulkUpdateCategoryByIds(ids, categoryId);
     });
 
+    // Transfer matching: pairs of equal, opposite amounts across the user's accounts
+    secureHandle('transactions:findTransferPairs', (_event, options?: { maxDaysApart?: number }) => {
+      const transactions = this.decryptTransactionsList(this.db.getTransactions());
+      const accounts = this.db.getAccounts();
+      const summary = (t: Transaction) => ({
+        id: t.id,
+        accountId: t.accountId,
+        date: t.date,
+        description: t.description,
+        amount: t.amount,
+        isInternalTransfer: !!t.isInternalTransfer,
+      });
+      return findTransferPairs(transactions, accounts, { maxDaysApart: options?.maxDaysApart }).map(p => ({
+        outflow: summary(p.outflow),
+        inflow: summary(p.inflow),
+        daysApart: p.daysApart,
+        confidence: p.confidence,
+        reason: p.reason,
+      }));
+    });
+
+    secureHandle('transactions:markAsTransfers', (_event, ids: string[]) => {
+      let updated = 0;
+      for (const id of ids) {
+        if (this.db.updateTransaction(id, { isInternalTransfer: true })) updated++;
+      }
+      return updated;
+    });
+
     // Category handlers
     secureHandle('categories:getAll', () => {
       return this.db.getCategories();
@@ -832,6 +863,15 @@ export class IPCHandlers {
       return this.categorizationEngine.categorize(description);
     });
 
+    // Batch form: one IPC round trip for a whole list of descriptions
+    secureHandle('categoryRules:suggestCategories', (_event, descriptions: string[]) => {
+      const cache = new Map<string, string | null>();
+      return descriptions.map(d => {
+        if (!cache.has(d)) cache.set(d, this.categorizationEngine.categorize(d));
+        return cache.get(d) ?? null;
+      });
+    });
+
     // Import handlers
     secureHandle('import:selectFile', async () => {
       const result = await dialog.showOpenDialog({
@@ -862,8 +902,8 @@ export class IPCHandlers {
 
     // Analytics handlers
     secureHandle('analytics:getSpendingByCategory', (_event, startDate?: string, endDate?: string) => {
-      const start = startDate ? new Date(startDate) : undefined;
-      const end = endDate ? new Date(endDate) : undefined;
+      const start = startDate ? parseDateInput(startDate) : undefined;
+      const end = endDate ? endOfDateInput(endDate) : undefined;
 
       const rawTransactions = this.db.getTransactions();
       const transactions = this.decryptTransactionsList(rawTransactions);
@@ -898,8 +938,8 @@ export class IPCHandlers {
     });
 
     secureHandle('analytics:getIncomeVsExpensesOverTime', (_event, grouping: 'day' | 'week' | 'month' | 'year', startDate?: string, endDate?: string) => {
-      const start = startDate ? new Date(startDate) : undefined;
-      const end = endDate ? new Date(endDate) : undefined;
+      const start = startDate ? parseDateInput(startDate) : undefined;
+      const end = endDate ? endOfDateInput(endDate) : undefined;
 
       const formatPeriod = (date: Date, grouping: string): string => {
         const y = date.getFullYear();
@@ -954,8 +994,8 @@ export class IPCHandlers {
     });
 
     secureHandle('analytics:getCategoryTrendsOverTime', (_event, categoryIds: string[], grouping: 'day' | 'week' | 'month' | 'year', startDate?: string, endDate?: string) => {
-      const start = startDate ? new Date(startDate) : undefined;
-      const end = endDate ? new Date(endDate) : undefined;
+      const start = startDate ? parseDateInput(startDate) : undefined;
+      const end = endDate ? endOfDateInput(endDate) : undefined;
 
       const formatPeriod = (date: Date, grouping: string): string => {
         const y = date.getFullYear();
@@ -1337,8 +1377,8 @@ export class IPCHandlers {
     }) => {
       const parsedOptions = options ? {
         ...options,
-        startDate: options.startDate ? new Date(options.startDate) : undefined,
-        endDate: options.endDate ? new Date(options.endDate) : undefined,
+        startDate: options.startDate ? parseDateInput(options.startDate) : undefined,
+        endDate: options.endDate ? endOfDateInput(options.endDate) : undefined,
       } : undefined;
       return this.db.searchTransactions(query, parsedOptions);
     });
@@ -4351,7 +4391,7 @@ export class IPCHandlers {
 
       const header = 'Term Type,Ticker,Shares,Purchase Date,Sell Date,Proceeds,Cost Basis,Gain/Loss,Holding Period (Days),Wash Sale\n';
       const rows = allEntries.map(e =>
-        `${e.termType},${e.ticker},${e.shares},${e.purchaseDate instanceof Date ? e.purchaseDate.toISOString().split('T')[0] : new Date(e.purchaseDate).toISOString().split('T')[0]},${e.sellDate instanceof Date ? e.sellDate.toISOString().split('T')[0] : new Date(e.sellDate).toISOString().split('T')[0]},${(e.proceeds / 100).toFixed(2)},${(e.costBasis / 100).toFixed(2)},${(e.gain / 100).toFixed(2)},${e.holdingPeriodDays},${e.hasWashSale ? 'Yes' : 'No'}`
+        `${e.termType},${e.ticker},${e.shares},${toDateInputValue(e.purchaseDate)},${toDateInputValue(e.sellDate)},${(e.proceeds / 100).toFixed(2)},${(e.costBasis / 100).toFixed(2)},${(e.gain / 100).toFixed(2)},${e.holdingPeriodDays},${e.hasWashSale ? 'Yes' : 'No'}`
       ).join('\n');
 
       const csvContent = header + rows;
@@ -4538,6 +4578,8 @@ export class IPCHandlers {
     ipcMain.removeHandler('transactions:update');
     ipcMain.removeHandler('transactions:delete');
     ipcMain.removeHandler('transactions:search');
+    ipcMain.removeHandler('transactions:findTransferPairs');
+    ipcMain.removeHandler('transactions:markAsTransfers');
 
     ipcMain.removeHandler('categories:getAll');
     ipcMain.removeHandler('categories:getById');
@@ -4553,6 +4595,7 @@ export class IPCHandlers {
     ipcMain.removeHandler('categoryRules:delete');
     ipcMain.removeHandler('categoryRules:applyToTransactions');
     ipcMain.removeHandler('categoryRules:suggestCategory');
+    ipcMain.removeHandler('categoryRules:suggestCategories');
 
     ipcMain.removeHandler('import:selectFile');
     ipcMain.removeHandler('import:file');

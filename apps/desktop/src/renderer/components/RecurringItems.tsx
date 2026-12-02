@@ -7,6 +7,7 @@ import OwnershipSelector from './OwnershipSelector';
 import ShareDialog from './ShareDialog';
 import { useHousehold } from '../contexts/HouseholdContext';
 import TransactionPickerModal from './TransactionPickerModal';
+import { toDateInputValue, parseDateInput, startOfToday } from '../../shared/dates';
 
 type FilterMode = 'all' | 'bills' | 'subscriptions' | 'cashflow';
 
@@ -72,7 +73,7 @@ export default function RecurringItems() {
     amount: '',
     type: 'expense' as TransactionType,
     frequency: 'monthly' as RecurringFrequency,
-    startDate: new Date().toISOString().split('T')[0],
+    startDate: toDateInputValue(),
     endDate: '',
     accountId: '',
     categoryId: '',
@@ -200,8 +201,8 @@ export default function RecurringItems() {
       return;
     }
 
-    const startDate = new Date(formData.startDate);
-    const nextOccurrence = startDate > new Date() ? startDate : calculateNextOccurrence(startDate, formData.frequency);
+    const startDate = parseDateInput(formData.startDate);
+    const nextOccurrence = startDate >= startOfToday() ? startDate : calculateNextOccurrence(startDate, formData.frequency);
 
     // Apply sign based on type: positive for income, negative for expense
     // Convert dollars to cents for storage
@@ -218,7 +219,7 @@ export default function RecurringItems() {
         startDate,
         nextOccurrence,
         accountId: formData.accountId || null,
-        endDate: formData.endDate ? new Date(formData.endDate) : null,
+        endDate: formData.endDate ? parseDateInput(formData.endDate) : null,
         categoryId: formData.categoryId || null,
         dayOfMonth,
         dayOfWeek: null,
@@ -241,29 +242,21 @@ export default function RecurringItems() {
   };
 
   const calculateNextOccurrence = (startDate: Date, frequency: RecurringFrequency): Date => {
-    const now = new Date();
-    const next = new Date(startDate);
-
-    while (next <= now) {
-      switch (frequency) {
-        case 'daily':
-          next.setDate(next.getDate() + 1);
-          break;
-        case 'weekly':
-          next.setDate(next.getDate() + 7);
-          break;
-        case 'biweekly':
-          next.setDate(next.getDate() + 14);
-          break;
-        case 'monthly':
-          next.setMonth(next.getMonth() + 1);
-          break;
-        case 'quarterly':
-          next.setMonth(next.getMonth() + 3);
-          break;
-        case 'yearly':
-          next.setFullYear(next.getFullYear() + 1);
-          break;
+    // Step from the anchor (not the previous result) so a bill on the 31st
+    // clamps to month-end and returns to the 31st, instead of drifting
+    // (Jan 31 + 1 month via setMonth overflows to Mar 3).
+    const today = startOfToday();
+    const anchorDay = startDate.getDate();
+    const stepDays = frequency === 'daily' ? 1 : frequency === 'weekly' ? 7 : frequency === 'biweekly' ? 14 : 0;
+    const stepMonths = frequency === 'monthly' ? 1 : frequency === 'quarterly' ? 3 : frequency === 'yearly' ? 12 : 0;
+    let next = new Date(startDate);
+    for (let k = 1; next < today && k < 100000; k++) {
+      if (stepDays) {
+        next = new Date(startDate.getFullYear(), startDate.getMonth(), anchorDay + stepDays * k);
+      } else {
+        const monthIndex = startDate.getMonth() + stepMonths * k;
+        const lastDay = new Date(startDate.getFullYear(), monthIndex + 1, 0).getDate();
+        next = new Date(startDate.getFullYear(), monthIndex, Math.min(anchorDay, lastDay));
       }
     }
     return next;
@@ -325,7 +318,7 @@ export default function RecurringItems() {
       amount: '',
       type: 'expense',
       frequency: 'monthly',
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: toDateInputValue(),
       endDate: '',
       accountId: accounts.length > 0 ? accounts[0].id : '',
       categoryId: '',
@@ -373,9 +366,9 @@ export default function RecurringItems() {
 
   const getDaysUntilNext = (item: RecurringItem): number => {
     const next = item.nextOccurrence instanceof Date ? item.nextOccurrence : new Date(item.nextOccurrence);
-    const now = new Date();
-    const diffTime = next.getTime() - now.getTime();
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const nextDay = new Date(next.getFullYear(), next.getMonth(), next.getDate());
+    // Calendar-day difference; Math.round absorbs DST hour shifts
+    return Math.round((nextDay.getTime() - startOfToday().getTime()) / (1000 * 60 * 60 * 24));
   };
 
   const filteredItems = items.filter(item => {
@@ -659,7 +652,7 @@ export default function RecurringItems() {
                     padding: '2px 8px',
                     borderRadius: 'var(--radius-full)',
                     fontSize: '11px',
-                    backgroundColor: 'var(--color-primary-bg)',
+                    backgroundColor: 'var(--color-primary-light)',
                     color: 'var(--color-primary)',
                   }}>
                     Bill

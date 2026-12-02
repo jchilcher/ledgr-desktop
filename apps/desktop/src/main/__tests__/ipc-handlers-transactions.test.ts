@@ -411,4 +411,24 @@ describe('IPC Handlers - Transactions', () => {
       expect(coffeeMatches[0].description).toBe('Coffee Shop')
     })
   })
+
+  describe('transfer matching', () => {
+    it('finds a card payment pair and marks both sides as transfers', async () => {
+      const checking = ctx.db.createAccount(makeAccount({ name: 'Checking', type: 'checking' }))
+      const card = ctx.db.createAccount(makeAccount({ name: 'Card', type: 'credit' }))
+      const out = ctx.db.createTransaction(makeTransaction({ accountId: checking.id, amount: -40000, description: 'CHASE CREDIT CRD EPAY', date: new Date(2026, 0, 14) }))
+      const inn = ctx.db.createTransaction(makeTransaction({ accountId: card.id, amount: 40000, description: 'Payment Thank You', date: new Date(2026, 0, 13) }))
+      ctx.db.createTransaction(makeTransaction({ accountId: checking.id, amount: -1234, description: 'Groceries', date: new Date(2026, 0, 14) }))
+
+      const pairs = await getHandler('transactions:findTransferPairs')!(mockEvent) as Array<{ outflow: { id: string }; inflow: { id: string }; confidence: string }>
+      expect(pairs).toHaveLength(1)
+      expect(pairs[0]).toMatchObject({ outflow: { id: out.id }, inflow: { id: inn.id }, confidence: 'high' })
+
+      const updated = await getHandler('transactions:markAsTransfers')!(mockEvent, [out.id, inn.id])
+      expect(updated).toBe(2)
+      expect(ctx.db.getTransactionById(out.id)!.isInternalTransfer).toBe(true)
+      expect(ctx.db.getTransactionById(inn.id)!.isInternalTransfer).toBe(true)
+      expect(await getHandler('transactions:findTransferPairs')!(mockEvent)).toHaveLength(0)
+    })
+  })
 })

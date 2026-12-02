@@ -99,8 +99,8 @@ describe('Database Import', () => {
       `)
       db.exec(`
         INSERT INTO transactions (id, date) VALUES
-          ('t1', ${new Date('2024-01-01').getTime()}),
-          ('t2', ${new Date('2024-12-31').getTime()})
+          ('t1', ${new Date(2024, 0, 1).getTime()}),
+          ('t2', ${new Date(2024, 11, 31).getTime()})
       `)
       db.close()
 

@@ -256,8 +256,10 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       setCategories(categoriesData);
 
       // Count uncategorized transactions for review banner
+      // Same definition as the review queue: no category or the import default "Uncategorized"
+      const uncategorizedId = categoriesData.find((c: Category) => c.name === 'Uncategorized')?.id;
       const uncatCount = transactionsData.filter(
-        (txn: Transaction) => txn.categoryId === null || txn.categoryId === undefined
+        (txn: Transaction) => !txn.isHidden && (!txn.categoryId || txn.categoryId === uncategorizedId)
       ).length;
       setUncategorizedCount(uncatCount);
 
@@ -272,16 +274,17 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
       const now = new Date();
       const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+      const startOfNextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1);
 
       const visibleAccountIds = new Set(visibleAccounts.map((acc: Account) => acc.id));
       const monthlyTransactions = transactionsData.filter((txn: Transaction) => {
         const txnDate = new Date(txn.date);
-        return txnDate >= firstDayOfMonth && txnDate <= lastDayOfMonth && visibleAccountIds.has(txn.accountId);
+        // Half-open range so last-day transactions with a time of day are included
+        return txnDate >= firstDayOfMonth && txnDate < startOfNextMonth && visibleAccountIds.has(txn.accountId);
       });
 
       const analyticsTransactions = monthlyTransactions.filter(
-        (txn: Transaction) => !txn.isInternalTransfer
+        (txn: Transaction) => !txn.isInternalTransfer && !txn.isHidden
       );
 
       const monthlySpending = analyticsTransactions

@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { addMonthsClamped } from '@ledgr/core';
 import { Transaction, RecurringSuggestion, DetectedFrequency } from '../shared/types';
 
 interface TransactionGroup {
@@ -250,17 +251,10 @@ function calculateNextExpected(
       next.setDate(next.getDate() + 14);
       break;
     case 'monthly':
-      next.setMonth(next.getMonth() + 1);
-      if (dayOfMonth) {
-        next.setDate(Math.min(dayOfMonth, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
-      }
-      break;
+      // Clamp instead of overflowing (Jan 31 + 1 month must be Feb 28, not Mar 3)
+      return addMonthsClamped(lastDate, 1, dayOfMonth || lastDate.getDate());
     case 'quarterly':
-      next.setMonth(next.getMonth() + 3);
-      if (dayOfMonth) {
-        next.setDate(Math.min(dayOfMonth, new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()));
-      }
-      break;
+      return addMonthsClamped(lastDate, 3, dayOfMonth || lastDate.getDate());
     case 'yearly':
       next.setFullYear(next.getFullYear() + 1);
       break;

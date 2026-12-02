@@ -89,6 +89,10 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('transactions:bulkDelete', ids),
     bulkUpdateCategoryByIds: (ids: string[], categoryId: string | null) =>
       ipcRenderer.invoke('transactions:bulkUpdateCategoryByIds', ids, categoryId),
+    findTransferPairs: (options?: { maxDaysApart?: number }) =>
+      ipcRenderer.invoke('transactions:findTransferPairs', options),
+    markAsTransfers: (ids: string[]) =>
+      ipcRenderer.invoke('transactions:markAsTransfers', ids),
   },
 
   // Category API
@@ -116,6 +120,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('categoryRules:applyToTransactions', onlyUncategorized),
     suggestCategory: (description: string) =>
       ipcRenderer.invoke('categoryRules:suggestCategory', description),
+    suggestCategories: (descriptions: string[]) =>
+      ipcRenderer.invoke('categoryRules:suggestCategories', descriptions),
   },
 
   // Import API

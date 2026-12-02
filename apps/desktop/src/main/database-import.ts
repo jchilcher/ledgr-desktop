@@ -2,6 +2,7 @@ import { dialog } from 'electron';
 import * as fs from 'fs';
 import BetterSqlite3 = require('better-sqlite3');
 import { backupDatabase } from './database-backup';
+import { toDateInputValue } from '../shared/dates';
 
 export interface DatabaseMetadata {
   schemaVersion: number;
@@ -65,8 +66,8 @@ export function extractDatabaseMetadata(dbPath: string): DatabaseMetadata {
       ).get() as { earliest: number; latest: number };
 
       dateRange = {
-        earliest: new Date(dateRow.earliest).toISOString().split('T')[0],
-        latest: new Date(dateRow.latest).toISOString().split('T')[0],
+        earliest: toDateInputValue(dateRow.earliest),
+        latest: toDateInputValue(dateRow.latest),
       };
     }
 

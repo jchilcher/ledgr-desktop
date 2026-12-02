@@ -1,5 +1,6 @@
 import { dialog } from 'electron';
 import BetterSqlite3 = require('better-sqlite3');
+import { toDateInputValue } from '../shared/dates';
 
 /**
  * Export the database to a user-selected file location.
@@ -15,7 +16,7 @@ export async function exportDatabase(
     // Show native save dialog
     const result = await dialog.showSaveDialog({
       title: 'Export Database',
-      defaultPath: `ledgr-backup-${new Date().toISOString().split('T')[0]}.db`,
+      defaultPath: `ledgr-backup-${toDateInputValue()}.db`,
       filters: [
         { name: 'Database Files', extensions: ['db'] },
         { name: 'All Files', extensions: ['*'] },

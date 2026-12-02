@@ -3,6 +3,7 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Responsi
 import { Category } from '../../shared/types';
 import ChartExportButton from './ChartExportButton';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { toDateInputValue } from '../../shared/dates';
 
 interface CategoryTrendData {
   categoryId: string;
@@ -69,8 +70,8 @@ const CategoryTrends: React.FC = () => {
     }
 
     return {
-      start: start.toISOString().split('T')[0],
-      end: end.toISOString().split('T')[0],
+      start: toDateInputValue(start),
+      end: toDateInputValue(end),
     };
   }, [startDate, endDate]);
 

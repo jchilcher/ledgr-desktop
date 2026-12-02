@@ -147,7 +147,7 @@ const EditableAmount: React.FC<EditableAmountProps> = ({
   const handleSave = () => {
     const parsed = parseFloat(editValue);
     if (!isNaN(parsed) && parsed >= 0) {
-      const totalAmount = (editMode === 'monthly' ? parsed * forecastMonths : parsed) * 100;
+      const totalAmount = Math.round((editMode === 'monthly' ? parsed * forecastMonths : parsed) * 100);
       onOverride(categoryId, totalAmount);
     }
     setIsEditing(false);

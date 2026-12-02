@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { CostBasisLot } from '../../shared/types';
+import { toDateInputValue, parseDateInput } from '../../shared/dates';
 
 interface LotFormProps {
   holdingId: string;
@@ -18,8 +19,7 @@ export function LotForm({ holdingId, lot, onSave, onCancel }: LotFormProps) {
   useEffect(() => {
     if (lot) {
       // Convert Date to YYYY-MM-DD format for input
-      const date = new Date(lot.purchaseDate);
-      setPurchaseDate(date.toISOString().split('T')[0]);
+      setPurchaseDate(toDateInputValue(lot.purchaseDate));
       setShares((lot.shares / 10000).toFixed(4));
       setCostPerShare((lot.costPerShare / 100).toFixed(2));
     }
@@ -64,7 +64,7 @@ export function LotForm({ holdingId, lot, onSave, onCancel }: LotFormProps) {
       return;
     }
 
-    const date = new Date(purchaseDate);
+    const date = parseDateInput(purchaseDate);
     if (date > new Date()) {
       setError('Purchase date cannot be in the future');
       return;

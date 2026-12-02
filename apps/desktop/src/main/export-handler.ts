@@ -2,6 +2,7 @@ import { dialog } from 'electron';
 import * as fs from 'fs';
 import { BudgetDatabase } from './database';
 import { Transaction, Category, Account, Tag } from '../shared/types';
+import { toDateInputValue } from '../shared/dates';
 
 export interface ExportOptions {
   format: 'csv' | 'json';
@@ -62,7 +63,7 @@ export class ExportHandler {
       }
 
       // Show save dialog
-      const defaultName = `budget-export-${new Date().toISOString().split('T')[0]}`;
+      const defaultName = `budget-export-${toDateInputValue()}`;
       const result = await dialog.showSaveDialog({
         defaultPath: `${defaultName}.${options.format}`,
         filters: options.format === 'csv'
@@ -178,7 +179,7 @@ export class ExportHandler {
   }
 
   private formatDateForCSV(date: Date): string {
-    return date.toISOString().split('T')[0];
+    return toDateInputValue(date);
   }
 
   private escapeCSV(value: string): string {
@@ -191,7 +192,7 @@ export class ExportHandler {
   async exportAllData(): Promise<ExportResult> {
     try {
       const result = await dialog.showSaveDialog({
-        defaultPath: `budget-full-export-${new Date().toISOString().split('T')[0]}.json`,
+        defaultPath: `budget-full-export-${toDateInputValue()}.json`,
         filters: [{ name: 'JSON Files', extensions: ['json'] }],
       });
 

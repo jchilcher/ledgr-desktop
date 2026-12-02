@@ -7,6 +7,7 @@ import {
   SankeyLink,
   SankeyExtraProperties,
 } from 'd3-sankey';
+import { toDateInputValue } from '../../shared/dates';
 
 interface NodeExtra extends SankeyExtraProperties {
   id: string;
@@ -48,8 +49,8 @@ function getMonthRange(date: Date): { start: string; end: string; label: string 
   const end = new Date(y, m + 1, 0);
   const label = start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   return {
-    start: start.toISOString().split('T')[0],
-    end: end.toISOString().split('T')[0],
+    start: toDateInputValue(start),
+    end: toDateInputValue(end),
     label,
   };
 }
@@ -60,8 +61,8 @@ function getQuarterRange(date: Date): { start: string; end: string; label: strin
   const start = new Date(y, q * 3, 1);
   const end = new Date(y, q * 3 + 3, 0);
   return {
-    start: start.toISOString().split('T')[0],
-    end: end.toISOString().split('T')[0],
+    start: toDateInputValue(start),
+    end: toDateInputValue(end),
     label: `Q${q + 1} ${y}`,
   };
 }

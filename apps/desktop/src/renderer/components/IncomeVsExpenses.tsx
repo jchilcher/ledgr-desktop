@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import ChartExportButton from './ChartExportButton';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { toDateInputValue } from '../../shared/dates';
 
 interface IncomeVsExpensesData {
   period: string;
@@ -56,8 +57,8 @@ const IncomeVsExpenses: React.FC = () => {
     }
 
     return {
-      start: start.toISOString().split('T')[0],
-      end: end.toISOString().split('T')[0],
+      start: toDateInputValue(start),
+      end: toDateInputValue(end),
     };
   };
 
