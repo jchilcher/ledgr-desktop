@@ -2,7 +2,7 @@ import { BudgetDatabase } from './database';
 import { parseCSV } from './csv-parser';
 import { parseOFX } from './ofx-parser';
 import { ImportResult } from '../shared/window';
-import { CategorizationEngine } from './categorization-engine';
+import { CategorizationEngine, ImportCategorizer } from './categorization-engine';
 import * as path from 'path';
 
 /**
@@ -11,7 +11,8 @@ import * as path from 'path';
 export async function importTransactionsFromFile(
   db: BudgetDatabase,
   accountId: string,
-  filePath: string
+  filePath: string,
+  importCategorizer?: ImportCategorizer
 ): Promise<ImportResult> {
   try {
     // Detect file type by extension
@@ -60,6 +61,7 @@ export async function importTransactionsFromFile(
 
     // Initialize categorization engine
     const categorizationEngine = new CategorizationEngine(db);
+    if (importCategorizer) categorizationEngine.setImportCategorizer(importCategorizer);
 
     // Get existing transactions for duplicate detection
     const existingTransactions = db.getTransactionsByAccount(accountId);
@@ -86,16 +88,17 @@ export async function importTransactionsFromFile(
 
       try {
         // Try to auto-categorize the transaction
-        const suggestedCategoryId = categorizationEngine.categorize(parsedTx.description);
-        const categoryId = suggestedCategoryId || uncategorizedCategory.id;
+        const suggested = categorizationEngine.categorizeForImport(parsedTx.description, parsedAmountInCents);
+        const categoryId = suggested?.categoryId || uncategorizedCategory.id;
 
         // Create the transaction (convert parsed dollar amount to cents)
         db.createTransaction({
           accountId,
           date: parsedTx.date,
           description: parsedTx.description,
-          amount: Math.round(parsedTx.amount * 100),
+          amount: parsedAmountInCents,
           categoryId,
+          categorySource: suggested?.source ?? null,
           isRecurring: false,
           importSource: 'file',
         });

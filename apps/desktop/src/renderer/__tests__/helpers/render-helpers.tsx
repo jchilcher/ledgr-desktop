@@ -76,6 +76,7 @@ export function createMockApi() {
       delete: jest.fn().mockResolvedValue(false),
       getDefault: jest.fn().mockResolvedValue(''),
       setDefault: jest.fn().mockResolvedValue(false),
+      getFreshness: jest.fn().mockResolvedValue([]),
     },
 
     transactions: {
@@ -110,7 +111,19 @@ export function createMockApi() {
       delete: jest.fn().mockResolvedValue(false),
       applyToTransactions: jest.fn().mockResolvedValue({ updated: 0, total: 0 }),
       suggestCategory: jest.fn().mockResolvedValue(null),
-      suggestCategories: jest.fn().mockImplementation((d: string[]) => Promise.resolve(d.map(() => null))),
+      suggestCategories: jest.fn().mockImplementation((d: unknown[]) => Promise.resolve(d.map(() => null))),
+    },
+
+    categorize: {
+      suggest: jest.fn().mockImplementation((d: unknown[]) => Promise.resolve(d.map(() => null))),
+      reviewGroups: jest.fn().mockResolvedValue([]),
+      autoApply: jest.fn().mockResolvedValue({ updated: 0 }),
+      ruleHealth: jest.fn().mockResolvedValue([]),
+    },
+
+    spendingPlan: {
+      get: jest.fn().mockResolvedValue(null),
+      setSettings: jest.fn().mockResolvedValue({ accountIds: [], cushion: 10000 }),
     },
 
     import: {
@@ -161,6 +174,11 @@ export function createMockApi() {
       update: jest.fn().mockResolvedValue(null),
       delete: jest.fn().mockResolvedValue(false),
       migrate: jest.fn().mockResolvedValue([]),
+      setPriority: jest.fn().mockResolvedValue(null),
+      maintain: jest.fn().mockResolvedValue(null),
+      getPriorities: jest.fn().mockResolvedValue({}),
+      getMaintenanceSummary: jest.fn().mockResolvedValue(null),
+      displayNames: jest.fn().mockImplementation((d: string[]) => Promise.resolve(d)),
     },
 
     recurringPayments: {

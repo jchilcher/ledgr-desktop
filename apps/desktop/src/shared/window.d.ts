@@ -1,4 +1,14 @@
+import type {
+  SpendingPlanResult,
+  SpendingPlanSettings,
+  CategorySuggestion,
+  ReviewGroup,
+  RuleHealth,
+  MaintenanceSummary,
+  AccountFreshness,
+} from './money-types';
 import {
+  BillPriority,
   Account,
   Transaction,
   Category,
@@ -272,6 +282,8 @@ export interface API {
 
   accounts: {
     getAll: () => Promise<Account[]>;
+    /** When each account last had a transaction; stale = probably needs an import */
+    getFreshness: () => Promise<AccountFreshness[]>;
     getById: (id: string) => Promise<Account | null>;
     create: (account: Omit<Account, 'id' | 'createdAt'>) => Promise<Account>;
     update: (
@@ -331,7 +343,7 @@ export interface API {
     delete: (id: string) => Promise<boolean>;
     applyToTransactions: (onlyUncategorized: boolean) => Promise<{ updated: number; total: number }>;
     suggestCategory: (description: string) => Promise<string | null>;
-    suggestCategories: (descriptions: string[]) => Promise<(string | null)[]>;
+    suggestCategories: (items: Array<string | { description: string; amount: number }>) => Promise<(string | null)[]>;
   };
 
   import: {
@@ -416,6 +428,14 @@ export interface API {
   // Unified Recurring Items API (replaces bills and recurringTransactions)
   recurring: {
     getAll: () => Promise<RecurringItem[]>;
+    setPriority: (id: string, priority: BillPriority | null) => Promise<RecurringItem | null>;
+    /** Roll dates forward, match payments to transactions, update amounts */
+    maintain: () => Promise<MaintenanceSummary | null>;
+    /** Priority per item id: the user's choice, or Ledgr's guess (isDefault) */
+    getPriorities: () => Promise<Record<string, { priority: BillPriority; isDefault: boolean }>>;
+    getMaintenanceSummary: () => Promise<MaintenanceSummary | null>;
+    /** Readable names ("Burger King") for raw bank descriptions */
+    displayNames: (descriptions: string[]) => Promise<string[]>;
     getActive: () => Promise<RecurringItem[]>;
     getById: (id: string) => Promise<RecurringItem | null>;
     getByAccount: (accountId: string) => Promise<RecurringItem[]>;
@@ -1908,6 +1928,23 @@ export interface API {
   // ==================== Safe to Spend ====================
   safeToSpend: {
     calculate: () => Promise<SafeToSpendResult>;
+  };
+
+  // ==================== Spending plan (safe to spend until payday) ====================
+  spendingPlan: {
+    get: (options?: { lookbackDays?: number }) => Promise<SpendingPlanResult>;
+    setSettings: (settings: Partial<SpendingPlanSettings>) => Promise<SpendingPlanSettings>;
+  };
+
+  // ==================== Smart categorisation ====================
+  categorize: {
+    suggest: (items: Array<{ description: string; amount: number }>) => Promise<Array<CategorySuggestion | null>>;
+    /** Uncategorised transactions grouped by merchant, with a suggestion each */
+    reviewGroups: () => Promise<ReviewGroup[]>;
+    /** File everything the learner is confident about; returns how many */
+    autoApply: () => Promise<{ updated: number }>;
+    /** Rules that disagree with how you categorise by hand */
+    ruleHealth: () => Promise<RuleHealth[]>;
   };
 
   // ==================== Age of Money ====================
