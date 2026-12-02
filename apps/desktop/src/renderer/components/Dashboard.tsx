@@ -2,8 +2,11 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Responsive, WidthProvider, Layout, Layouts } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-import { Account, Transaction, Category, TransactionSplit, SavingsGoalAlert, RecurringItem, SafeToSpendResult, AgeOfMoneyResult } from '../../shared/types';
+import { Account, Transaction, Category, TransactionSplit, SavingsGoalAlert, RecurringItem, AgeOfMoneyResult } from '../../shared/types';
+import type { SpendingPlanResult, AccountFreshness } from '../../shared/money-types';
 import EmptyState from './EmptyState';
+import MoneyOverview from './MoneyOverview';
+import SpendingPlanModal from './SpendingPlanModal';
 import { useHousehold } from '../contexts/HouseholdContext';
 import { readStoredLookbackDays, readStoredSpendingModel } from '../forecastPreferences';
 
@@ -52,7 +55,8 @@ interface DashboardStats {
 interface UpcomingBill {
   name: string;
   amount: number;
-  dueDate: string;
+  /** Local-midnight date ('' when unknown); kept as a Date so it isn't shifted by UTC */
+  dueDate: Date | '';
   accountId?: string;
 }
 
@@ -133,7 +137,12 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [netWorthData, setNetWorthData] = useState<{ current: number; change: number } | null>(null);
   const [budgetProgressData, setBudgetProgressData] = useState<{ onTrack: number; total: number } | null>(null);
   const [upcomingBills, setUpcomingBills] = useState<UpcomingBill[]>([]);
-  const [safeToSpendData, setSafeToSpendData] = useState<SafeToSpendResult | null>(null);
+  const [spendingPlan, setSpendingPlan] = useState<SpendingPlanResult | null>(null);
+  const [freshness, setFreshness] = useState<AccountFreshness[]>([]);
+  const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
+  const [allAccounts, setAllAccounts] = useState<Account[]>([]);
+  const [showPlan, setShowPlan] = useState(false);
+  const [uncategorizedTotal, setUncategorizedTotal] = useState(0);
   const [ageOfMoneyData, setAgeOfMoneyData] = useState<AgeOfMoneyResult | null>(null);
 
   // Layout state
@@ -264,10 +273,13 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       // Count uncategorized transactions for review banner
       // Same definition as the review queue: no category or the import default "Uncategorized"
       const uncategorizedId = categoriesData.find((c: Category) => c.name === 'Uncategorized')?.id;
-      const uncatCount = transactionsData.filter(
-        (txn: Transaction) => !txn.isHidden && (!txn.categoryId || txn.categoryId === uncategorizedId)
-      ).length;
-      setUncategorizedCount(uncatCount);
+      const needsReview = transactionsData.filter(
+        (txn: Transaction) => !txn.isHidden && !txn.isInternalTransfer && (!txn.categoryId || txn.categoryId === uncategorizedId)
+      );
+      setUncategorizedCount(needsReview.length);
+      setUncategorizedTotal(needsReview.filter((t: Transaction) => t.amount < 0).reduce((s: number, t: Transaction) => s - t.amount, 0));
+      setAllTransactions(transactionsData);
+      setAllAccounts(accountsData);
 
       const expenseReimbursements = new Map<string, number>();
       const reimbursementIncomeIds = new Set<string>();
@@ -471,35 +483,29 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         // Non-critical
       }
 
-      // Fetch upcoming bills
+      // Fetch upcoming bills (next dates are kept current by recurring upkeep)
       try {
         const recurring: RecurringItem[] = await window.api.recurring.getActive();
-        const bills = recurring
+        const upcoming = recurring
           .filter((r) => r.itemType === 'bill' || r.itemType === 'subscription')
           .sort((a, b) => {
             const dateA = a.nextOccurrence ? new Date(a.nextOccurrence).getTime() : Infinity;
             const dateB = b.nextOccurrence ? new Date(b.nextOccurrence).getTime() : Infinity;
             return dateA - dateB;
           })
-          .slice(0, 5)
-          .map((r) => ({
-            name: r.description,
-            amount: r.amount,
-            dueDate: r.nextOccurrence ? new Date(r.nextOccurrence).toISOString() : '',
-            accountId: r.accountId || undefined,
-          }));
-        setUpcomingBills(bills);
+          .slice(0, 5);
+        const names = await window.api.recurring.displayNames(upcoming.map(r => r.description)).catch(() => upcoming.map(r => r.description));
+        setUpcomingBills(upcoming.map((r, i) => ({
+          name: names[i] || r.description,
+          amount: r.amount,
+          dueDate: r.nextOccurrence ? new Date(r.nextOccurrence) : '' as const,
+          accountId: r.accountId || undefined,
+        })));
       } catch {
         // Non-critical
       }
 
-      // Fetch safe to spend
-      try {
-        const s2s = await window.api.safeToSpend.calculate();
-        setSafeToSpendData(s2s);
-      } catch {
-        // Non-critical
-      }
+      await loadSpendingPlan();
 
       // Fetch age of money
       try {
@@ -512,6 +518,19 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       console.error('Failed to load dashboard data:', error);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const loadSpendingPlan = async () => {
+    try {
+      const [plan, fresh] = await Promise.all([
+        window.api.spendingPlan.get({ lookbackDays: readStoredLookbackDays() }),
+        window.api.accounts.getFreshness().catch(() => [] as AccountFreshness[]),
+      ]);
+      setSpendingPlan(plan);
+      setFreshness(fresh);
+    } catch {
+      // Non-critical
     }
   };
 
@@ -881,35 +900,32 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   };
 
   const renderSafeToSpend = () => {
-    if (!safeToSpendData) return <div className="widget-loading">Loading...</div>;
-
-    const statusColor = safeToSpendData.status === 'healthy' ? '#4ade80' : safeToSpendData.status === 'caution' ? '#facc15' : '#f87171';
-
+    const plan = spendingPlan?.plan;
+    if (!plan) return <div className="widget-loading">Loading...</div>;
+    const statusColor = plan.status === 'healthy' ? 'var(--color-success)' : plan.status === 'tight' ? 'var(--color-warning)' : 'var(--color-danger)';
+    const b = plan.breakdown;
     return (
       <div style={{ padding: '16px' }}>
         <div style={{ fontSize: '32px', fontWeight: 700, color: statusColor, marginBottom: '8px' }}>
-          {safeCurrency(safeToSpendData.safeAmount)}
+          {safeCurrency(plan.safeToSpend)}
         </div>
-        <div style={{ fontSize: '13px', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-          Available through {new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}
+        <div style={{ fontSize: '13px', color: 'var(--color-text-muted)', marginBottom: '12px' }}>
+          {plan.headline}
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--text-secondary)' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px', color: 'var(--color-text-muted)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Balance</span>
-            <span>{safeCurrency(safeToSpendData.totalBalance)}</span>
+            <span>Spendable balance</span>
+            <span>{safeCurrency(b.startingBalance)}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Upcoming Bills</span>
-            <span>-{safeCurrency(safeToSpendData.upcomingBills)}</span>
+            <span>Bills before {formatDate(b.lowPointDate)}</span>
+            <span>{safeCurrency(b.bills.reduce((s, f) => s + f.amount, 0) + b.overdue.reduce((s, f) => s + f.amount, 0))}</span>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Savings Goals</span>
-            <span>-{safeCurrency(safeToSpendData.savingsCommitments)}</span>
+            <span>Income before then</span>
+            <span>+{safeCurrency(b.income.reduce((s, f) => s + f.amount, 0))}</span>
           </div>
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            <span>Budget Remaining</span>
-            <span>-{safeCurrency(safeToSpendData.budgetRemaining)}</span>
-          </div>
+          <button className="btn btn-secondary btn-sm" style={{ marginTop: 8 }} onClick={() => setShowPlan(true)}>Show the math</button>
         </div>
       </div>
     );
@@ -957,7 +973,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     'safe-to-spend': renderSafeToSpend,
     'age-of-money': renderAgeOfMoney,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [stats, categories, savingsAlerts, netWorthData, budgetProgressData, upcomingBills, safeToSpendData, ageOfMoneyData]);
+  }), [stats, categories, savingsAlerts, netWorthData, budgetProgressData, upcomingBills, spendingPlan, ageOfMoneyData]);
 
   if (loading) {
     return <div style={{ padding: '20px' }}>Loading dashboard...</div>;
@@ -1004,10 +1020,31 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         </div>
       )}
 
+      <MoneyOverview
+        accounts={stats.accounts}
+        transactions={allTransactions}
+        spendingPlan={spendingPlan}
+        freshness={freshness}
+        onOpenPlan={() => setShowPlan(true)}
+        onNavigate={onNavigate}
+      />
+
+      {showPlan && spendingPlan && (
+        <SpendingPlanModal
+          result={spendingPlan}
+          accounts={allAccounts}
+          onClose={() => setShowPlan(false)}
+          onChanged={loadSpendingPlan}
+        />
+      )}
+
       {/* Uncategorized Transactions Banner */}
       {uncategorizedCount > 0 && (
         <div className="review-queue-banner">
-          <span>{uncategorizedCount} transaction{uncategorizedCount !== 1 ? 's' : ''} need{uncategorizedCount === 1 ? 's' : ''} review</span>
+          <span>
+            {uncategorizedCount} transaction{uncategorizedCount !== 1 ? 's' : ''} need{uncategorizedCount === 1 ? 's' : ''} a category
+            {uncategorizedTotal > 0 && ` · ${formatCurrency(-uncategorizedTotal).replace('-', '')} of spending isn't counted in any category yet`}
+          </span>
           <button className="btn btn-primary btn-sm" onClick={() => onNavigate('review-queue')}>
             Review Now
           </button>

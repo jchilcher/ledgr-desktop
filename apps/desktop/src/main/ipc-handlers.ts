@@ -85,6 +85,7 @@ import {
 } from '@ledgr/core';
 import { priceStorage } from './storage/priceStorage';
 import { importTransactionsFromFile } from './import-handler';
+import { MoneyServices, MaintenanceSummary } from './money-services';
 import { ExportHandler, ExportOptions } from './export-handler';
 import { ForecastEngine } from './forecast-engine';
 import { CashFlowEngine } from './cashflow-engine';
@@ -187,6 +188,8 @@ export class IPCHandlers {
   private ofxConnections: Map<string, { bank: BankInfo; credentials: OFXCredentials }> = new Map();
   private currentUserId: string | null = null;
   private isLocked = false;
+  private money: MoneyServices;
+  private lastMaintenance: MaintenanceSummary | null = null;
 
   constructor(private db: BudgetDatabase) {
     isLockedRef = () => this.isLocked;
@@ -196,6 +199,14 @@ export class IPCHandlers {
     });
     this.cashFlowEngine = new CashFlowEngine(db);
     this.categorizationEngine = new CategorizationEngine(db);
+    this.money = new MoneyServices(
+      db,
+      () => this.decryptTransactionsList(db.getTransactions()),
+      () => decryptEntityList(this.db, 'recurring_item', db.getRecurringItems(), this.currentUserId) as RecurringItem[],
+    );
+    this.categorizationEngine.setImportCategorizer(
+      (description, amount) => this.money.categorizeForImport(description, amount, this.db.getCategoryRules())
+    );
     this.netWorthEngine = new NetWorthEngine(db);
     this.exportHandler = new ExportHandler(db);
 
@@ -413,21 +424,22 @@ export class IPCHandlers {
     this.registerHandlers();
   }
 
-  generateRecurringPayments(): void {
+  /**
+   * Keep recurring items current: roll dates forward, generate expected
+   * payments, match them to imported transactions, update drifting amounts.
+   * Runs at startup, after imports and whenever recurring items change.
+   */
+  generateRecurringPayments(): MaintenanceSummary | null {
     try {
-      const items = this.db.getActiveRecurringItems();
-      const decryptedItems = decryptEntityList(this.db, 'recurring_item', items, this.currentUserId) as RecurringItem[];
-
-      generatePayments({
-        getActiveRecurringItems: () => decryptedItems.filter(item => item.enableReminders && item.isActive),
-        getPaymentsForItem: (itemId: string) => this.db.getRecurringPayments(itemId),
-        createPayment: (payment) => this.db.createRecurringPayment(payment),
-        updatePayment: (id, updates) => {
-          this.db.updateRecurringPayment(id, updates);
-        },
-      });
+      this.lastMaintenance = this.money.maintainRecurring();
+      const m = this.lastMaintenance;
+      if (m.datesRolledForward || m.paymentsMatched || m.paymentsRetired || m.amountsUpdated.length) {
+        console.log(`[Recurring] rolled ${m.datesRolledForward} dates, matched ${m.paymentsMatched} payments, retired ${m.paymentsRetired}, updated ${m.amountsUpdated.length} amounts`);
+      }
+      return this.lastMaintenance;
     } catch (error) {
-      console.error('Error generating recurring payments:', error);
+      console.error('Error maintaining recurring items:', error);
+      return null;
     }
   }
 
@@ -451,6 +463,17 @@ export class IPCHandlers {
     for (const row of pinnedGoals) {
       this.syncSavingsGoalBalance(row.id);
     }
+  }
+
+  private importCategorizer() {
+    return (description: string, amount: number) =>
+      this.money.categorizeForImport(description, amount, this.db.getCategoryRules());
+  }
+
+  /** New transactions: learn from them and match them to expected bills. */
+  private afterImport(): void {
+    this.money.invalidateLearner();
+    this.generateRecurringPayments();
   }
 
   private decryptTransactionsList(transactions: Transaction[]): Transaction[] {
@@ -706,7 +729,12 @@ export class IPCHandlers {
       return created;
     });
 
-    secureHandle('transactions:update', (_event, id: string, updates: Partial<Omit<Transaction, 'id' | 'createdAt'>>) => {
+    secureHandle('transactions:update', (_event, id: string, rawUpdates: Partial<Omit<Transaction, 'id' | 'createdAt'>>) => {
+      // A category picked in the UI is the user's call: remember it, and learn from it
+      const updates = rawUpdates.categoryId !== undefined && rawUpdates.categorySource === undefined
+        ? { ...rawUpdates, categorySource: 'manual' as const }
+        : rawUpdates;
+      if (updates.categoryId !== undefined) this.money.invalidateLearner();
       const existing = this.db.getTransactionById(id);
       if (existing && this.currentUserId) {
         const account = this.db.getAccountById(existing.accountId);
@@ -777,7 +805,9 @@ export class IPCHandlers {
     });
 
     secureHandle('transactions:bulkUpdateCategoryByIds', (_event, ids: string[], categoryId: string | null) => {
-      return this.db.bulkUpdateCategoryByIds(ids, categoryId);
+      const updated = this.db.bulkUpdateCategoryByIds(ids, categoryId, 'manual');
+      this.money.invalidateLearner();
+      return updated;
     });
 
     // Transfer matching: pairs of equal, opposite amounts across the user's accounts
@@ -864,12 +894,63 @@ export class IPCHandlers {
     });
 
     // Batch form: one IPC round trip for a whole list of descriptions
-    secureHandle('categoryRules:suggestCategories', (_event, descriptions: string[]) => {
-      const cache = new Map<string, string | null>();
-      return descriptions.map(d => {
-        if (!cache.has(d)) cache.set(d, this.categorizationEngine.categorize(d));
-        return cache.get(d) ?? null;
-      });
+    // Batch suggestions: learned from your history, then rules. Accepts plain
+    // descriptions (treated as spending) or { description, amount }.
+    secureHandle('categoryRules:suggestCategories', (_event, items: Array<string | { description: string; amount: number }>) => {
+      const normalized = items.map(i => (typeof i === 'string' ? { description: i, amount: -1 } : i));
+      return this.money.suggestMany(normalized).map(s => s?.categoryId ?? null);
+    });
+
+    // ==================== Smart categorisation ====================
+    secureHandle('categorize:suggest', (_event, items: Array<{ description: string; amount: number }>) => {
+      return this.money.suggestMany(items);
+    });
+
+    secureHandle('categorize:reviewGroups', () => {
+      return this.money.getReviewGroups();
+    });
+
+    secureHandle('categorize:autoApply', () => {
+      return this.money.autoCategorize();
+    });
+
+    secureHandle('categorize:ruleHealth', () => {
+      return this.money.getRuleHealth();
+    });
+
+    // ==================== Safe to spend / risk plan ====================
+    secureHandle('spendingPlan:get', (_event, options?: { lookbackDays?: number }) => {
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      return this.money.getSpendingPlan(accounts, options ?? {});
+    });
+
+    secureHandle('spendingPlan:setSettings', (_event, settings: { accountIds?: string[]; cushion?: number }) => {
+      return this.money.setSpendingPlanSettings(settings);
+    });
+
+    secureHandle('recurring:setPriority', (_event, id: string, priority: RecurringItem['priority']) => {
+      return this.db.updateRecurringItem(id, { priority: priority ?? null });
+    });
+
+    secureHandle('recurring:getPriorities', () => {
+      return this.money.getPriorities();
+    });
+
+    secureHandle('recurring:maintain', () => {
+      return this.generateRecurringPayments();
+    });
+
+    secureHandle('recurring:getMaintenanceSummary', () => {
+      return this.lastMaintenance;
+    });
+
+    secureHandle('recurring:displayNames', (_event, descriptions: string[]) => {
+      return this.money.getDisplayNames(descriptions);
+    });
+
+    secureHandle('accounts:freshness', () => {
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      return this.money.getAccountFreshness(accounts);
     });
 
     // Import handlers
@@ -892,12 +973,16 @@ export class IPCHandlers {
     });
 
     secureHandle('import:file', async (_event, accountId: string, filePath: string) => {
-      return await importTransactionsFromFile(this.db, accountId, filePath);
+      const result = await importTransactionsFromFile(this.db, accountId, filePath, this.importCategorizer());
+      this.afterImport();
+      return result;
     });
 
     // Legacy handler for backwards compatibility
     secureHandle('import:csv', async (_event, accountId: string, filePath: string) => {
-      return await importTransactionsFromFile(this.db, accountId, filePath);
+      const result = await importTransactionsFromFile(this.db, accountId, filePath, this.importCategorizer());
+      this.afterImport();
+      return result;
     });
 
     // Analytics handlers
@@ -3359,7 +3444,9 @@ export class IPCHandlers {
           getPendingPayments: (recurringItemId: string) =>
             this.db.getRecurringPayments(recurringItemId),
         };
-        return commitTransactionImport(this.db, accountId, rows, duplicateAction, this.categorizationEngine, recurringMatchingDeps);
+        const result = commitTransactionImport(this.db, accountId, rows, duplicateAction, this.categorizationEngine, recurringMatchingDeps);
+        this.afterImport();
+        return result;
       }
     );
 
@@ -4596,6 +4683,18 @@ export class IPCHandlers {
     ipcMain.removeHandler('categoryRules:applyToTransactions');
     ipcMain.removeHandler('categoryRules:suggestCategory');
     ipcMain.removeHandler('categoryRules:suggestCategories');
+    ipcMain.removeHandler('categorize:suggest');
+    ipcMain.removeHandler('categorize:reviewGroups');
+    ipcMain.removeHandler('categorize:autoApply');
+    ipcMain.removeHandler('categorize:ruleHealth');
+    ipcMain.removeHandler('spendingPlan:get');
+    ipcMain.removeHandler('spendingPlan:setSettings');
+    ipcMain.removeHandler('recurring:setPriority');
+    ipcMain.removeHandler('recurring:maintain');
+    ipcMain.removeHandler('recurring:getPriorities');
+    ipcMain.removeHandler('recurring:getMaintenanceSummary');
+    ipcMain.removeHandler('recurring:displayNames');
+    ipcMain.removeHandler('accounts:freshness');
 
     ipcMain.removeHandler('import:selectFile');
     ipcMain.removeHandler('import:file');

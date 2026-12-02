@@ -6,6 +6,10 @@ export type ImportSource = 'file' | 'ofx';
 export type OwnershipType = 'mine' | 'partner' | 'shared';
 export type HouseholdFilter = 'all' | string; // 'all' or a userId
 
+export type CategorySource = 'manual' | 'rule' | 'auto';
+/** essential = must pay; important = pay if at all possible; flexible = can be delayed; optional = can be cut */
+export type BillPriority = 'essential' | 'important' | 'flexible' | 'optional';
+
 export interface User {
   id: string;
   name: string;
@@ -51,6 +55,8 @@ export interface Transaction {
   isInternalTransfer?: boolean; // Internal transfers are excluded from analytics
   notes?: string | null; // User notes for the transaction
   isHidden?: boolean; // Hidden transactions are excluded from reports/analytics
+  /** Where the category came from; automation never overwrites 'manual' */
+  categorySource?: CategorySource | null;
 }
 
 export interface Category {
@@ -101,6 +107,8 @@ export interface RecurringItem {
   reminderDays?: number | null; // Days before due to remind
   autopay: boolean;
   isActive: boolean;
+  /** How important this is when money is short (risk mode) */
+  priority?: BillPriority | null;
   ownerId?: string | null;
   isEncrypted?: boolean;
   createdAt: Date;

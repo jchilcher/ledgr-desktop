@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('api', {
   // Account API
   accounts: {
     getAll: () => ipcRenderer.invoke('accounts:getAll'),
+    getFreshness: () => ipcRenderer.invoke('accounts:freshness'),
     getById: (id: string) => ipcRenderer.invoke('accounts:getById', id),
     create: (account: Omit<Account, 'id' | 'createdAt'>) =>
       ipcRenderer.invoke('accounts:create', account),
@@ -120,8 +121,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('categoryRules:applyToTransactions', onlyUncategorized),
     suggestCategory: (description: string) =>
       ipcRenderer.invoke('categoryRules:suggestCategory', description),
-    suggestCategories: (descriptions: string[]) =>
-      ipcRenderer.invoke('categoryRules:suggestCategories', descriptions),
+    suggestCategories: (items: Array<string | { description: string; amount: number }>) =>
+      ipcRenderer.invoke('categoryRules:suggestCategories', items),
   },
 
   // Import API
@@ -288,6 +289,11 @@ contextBridge.exposeInMainWorld('api', {
   // Unified Recurring Items API (replaces bills and recurringTransactions)
   recurring: {
     getAll: () => ipcRenderer.invoke('recurring:getAll'),
+    setPriority: (id: string, priority: string | null) => ipcRenderer.invoke('recurring:setPriority', id, priority),
+    maintain: () => ipcRenderer.invoke('recurring:maintain'),
+    getPriorities: () => ipcRenderer.invoke('recurring:getPriorities'),
+    getMaintenanceSummary: () => ipcRenderer.invoke('recurring:getMaintenanceSummary'),
+    displayNames: (descriptions: string[]) => ipcRenderer.invoke('recurring:displayNames', descriptions),
     getActive: () => ipcRenderer.invoke('recurring:getActive'),
     getById: (id: string) => ipcRenderer.invoke('recurring:getById', id),
     getByAccount: (accountId: string) => ipcRenderer.invoke('recurring:getByAccount', accountId),
@@ -1280,6 +1286,21 @@ contextBridge.exposeInMainWorld('api', {
   // ==================== Safe to Spend ====================
   safeToSpend: {
     calculate: () => ipcRenderer.invoke('safeToSpend:calculate'),
+  },
+
+  // ==================== Spending plan (safe to spend until payday) ====================
+  spendingPlan: {
+    get: (options?: { lookbackDays?: number }) => ipcRenderer.invoke('spendingPlan:get', options),
+    setSettings: (settings: { accountIds?: string[]; cushion?: number }) =>
+      ipcRenderer.invoke('spendingPlan:setSettings', settings),
+  },
+
+  // ==================== Smart categorisation ====================
+  categorize: {
+    suggest: (items: Array<{ description: string; amount: number }>) => ipcRenderer.invoke('categorize:suggest', items),
+    reviewGroups: () => ipcRenderer.invoke('categorize:reviewGroups'),
+    autoApply: () => ipcRenderer.invoke('categorize:autoApply'),
+    ruleHealth: () => ipcRenderer.invoke('categorize:ruleHealth'),
   },
 
   // ==================== Age of Money ====================
