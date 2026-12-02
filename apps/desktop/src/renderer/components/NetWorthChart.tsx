@@ -13,6 +13,7 @@ import {
 } from 'recharts';
 import { useNetWorthHistoryRange } from '../hooks/useNetWorth';
 import ChartExportButton from './ChartExportButton';
+import { toDateInputValue, parseDateInput } from '../../shared/dates';
 
 type TimeRange = '1M' | '3M' | '6M' | '1Y' | 'ALL' | 'CUSTOM';
 type ChartMode = 'total' | 'stacked';
@@ -165,8 +166,8 @@ export function NetWorthChart({ className }: NetWorthChartProps) {
             </label>
             <input
               type="date"
-              value={customStartDate?.toISOString().split('T')[0] ?? ''}
-              onChange={e => setCustomStartDate(new Date(e.target.value))}
+              value={customStartDate ? toDateInputValue(customStartDate) : ''}
+              onChange={e => setCustomStartDate(e.target.value ? parseDateInput(e.target.value) : null)}
               style={{ padding: '4px 8px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)' }}
             />
           </div>
@@ -176,8 +177,8 @@ export function NetWorthChart({ className }: NetWorthChartProps) {
             </label>
             <input
               type="date"
-              value={customEndDate?.toISOString().split('T')[0] ?? ''}
-              onChange={e => setCustomEndDate(new Date(e.target.value))}
+              value={customEndDate ? toDateInputValue(customEndDate) : ''}
+              onChange={e => setCustomEndDate(e.target.value ? parseDateInput(e.target.value) : null)}
               style={{ padding: '4px 8px', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-sm)' }}
             />
           </div>

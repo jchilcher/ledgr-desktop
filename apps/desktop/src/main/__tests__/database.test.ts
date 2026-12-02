@@ -947,4 +947,29 @@ describe('Database', () => {
       expect(deleted).toBeNull();
     });
   });
+
+  describe('UTC-midnight date repair', () => {
+    it('moves dates saved at UTC midnight to local midnight of the same calendar date, once', () => {
+      const account = db.createAccount({ name: 'Checking', type: 'checking', institution: 'Bank', balance: 0 } as Omit<Account, 'id' | 'createdAt'>);
+      const tx = db.createTransaction({
+        accountId: account.id, date: new Date(2026, 0, 15), description: 'Manual entry', amount: -500,
+        categoryId: null, isRecurring: false, importSource: 'file',
+      });
+      const utcMidnight = Date.UTC(2026, 1, 9); // how new Date('2026-02-09') was stored
+      db.rawDb.prepare('UPDATE transactions SET date = ? WHERE id = ?').run(utcMidnight, tx.id);
+      db.setSetting('migration_utc_midnight_dates', '');
+      db.close();
+
+      db = new BudgetDatabase(testDbPath);
+      const repaired = db.getTransactionById(tx.id)!;
+      expect(repaired.date.getTime()).toBe(new Date(2026, 1, 9).getTime());
+      expect(db.getSetting('migration_utc_midnight_dates', '')).toBe('done');
+
+      // A later, intentional UTC-midnight value is left alone (repair runs once)
+      db.rawDb.prepare('UPDATE transactions SET date = ? WHERE id = ?').run(utcMidnight, tx.id);
+      db.close();
+      db = new BudgetDatabase(testDbPath);
+      expect(db.getTransactionById(tx.id)!.date.getTime()).toBe(utcMidnight);
+    });
+  });
 });

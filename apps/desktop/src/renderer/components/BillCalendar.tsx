@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import type { RecurringPaymentWithItem } from '../../shared/types';
 import { useHousehold } from '../contexts/HouseholdContext';
 import TransactionPickerModal from './TransactionPickerModal';
+import { toDateInputValue } from '../../shared/dates';
 
 interface CashFlowProjectionPoint {
   date: Date;
@@ -179,8 +180,8 @@ const BillCalendar: React.FC = () => {
     try {
       const monthStart = new Date(currentMonth.year, currentMonth.month, 1);
       const monthEnd = new Date(currentMonth.year, currentMonth.month + 1, 0);
-      const startStr = monthStart.toISOString().split('T')[0];
-      const endStr = monthEnd.toISOString().split('T')[0];
+      const startStr = toDateInputValue(monthStart);
+      const endStr = toDateInputValue(monthEnd);
       const payments = await window.api.recurringPayments.getByDateRange(startStr, endStr);
       setMonthPayments(payments);
     } catch {
@@ -192,7 +193,7 @@ const BillCalendar: React.FC = () => {
   const paymentsByDate = useMemo(() => {
     const map = new Map<string, CalendarPaymentItem[]>();
     for (const payment of monthPayments) {
-      const dateKey = new Date(payment.dueDate).toISOString().split('T')[0];
+      const dateKey = toDateInputValue(payment.dueDate);
       const item: CalendarPaymentItem = {
         id: payment.id,
         name: payment.description,
@@ -212,7 +213,7 @@ const BillCalendar: React.FC = () => {
   const projectionMap = useMemo(() => {
     const map = new Map<string, CashFlowProjectionPoint>();
     report?.projections.forEach(p => {
-      const key = new Date(p.date).toISOString().split('T')[0];
+      const key = toDateInputValue(p.date);
       map.set(key, p);
     });
     return map;
@@ -226,7 +227,7 @@ const BillCalendar: React.FC = () => {
       const end = new Date(w.endDate);
       const current = new Date(start);
       while (current <= end) {
-        set.add(current.toISOString().split('T')[0]);
+        set.add(toDateInputValue(current));
         current.setDate(current.getDate() + 1);
       }
     });
@@ -254,7 +255,7 @@ const BillCalendar: React.FC = () => {
     const weeks: CalendarDay[][] = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayStr = today.toISOString().split('T')[0];
+    const todayStr = toDateInputValue(today);
 
     // First day of the month
     const firstOfMonth = new Date(year, month, 1);
@@ -273,7 +274,7 @@ const BillCalendar: React.FC = () => {
     let currentWeek: CalendarDay[] = [];
 
     while (currentDate <= calendarEnd) {
-      const dateStr = currentDate.toISOString().split('T')[0];
+      const dateStr = toDateInputValue(currentDate);
       const projection = projectionMap.get(dateStr);
       const isCurrentMonth = currentDate.getMonth() === month;
       const isToday = dateStr === todayStr;

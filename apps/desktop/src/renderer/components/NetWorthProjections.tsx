@@ -35,8 +35,8 @@ export function NetWorthProjections({ className }: NetWorthProjectionsProps) {
     if (mode === 'custom') {
       return {
         ...baseConfig,
-        monthlyAssetGrowth: monthlyAssetGrowth * 100, // Convert to cents
-        monthlyLiabilityReduction: monthlyLiabilityReduction * 100,
+        monthlyAssetGrowth: Math.round(monthlyAssetGrowth * 100), // Convert to cents
+        monthlyLiabilityReduction: Math.round(monthlyLiabilityReduction * 100),
       };
     }
 

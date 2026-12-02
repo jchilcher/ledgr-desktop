@@ -89,6 +89,8 @@ export function createMockApi() {
       samplesByPattern: jest.fn().mockResolvedValue([]),
       bulkDelete: jest.fn().mockResolvedValue(0),
       bulkUpdateCategoryByIds: jest.fn().mockResolvedValue(0),
+      findTransferPairs: jest.fn().mockResolvedValue([]),
+      markAsTransfers: jest.fn().mockResolvedValue(0),
     },
 
     categories: {
@@ -108,6 +110,7 @@ export function createMockApi() {
       delete: jest.fn().mockResolvedValue(false),
       applyToTransactions: jest.fn().mockResolvedValue({ updated: 0, total: 0 }),
       suggestCategory: jest.fn().mockResolvedValue(null),
+      suggestCategories: jest.fn().mockImplementation((d: string[]) => Promise.resolve(d.map(() => null))),
     },
 
     import: {

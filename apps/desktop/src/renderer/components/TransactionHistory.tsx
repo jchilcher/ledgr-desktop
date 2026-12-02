@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { InvestmentTransaction, Investment, InvestmentTransactionType } from '../../shared/types';
+import { parseDateInput, endOfDateInput } from '../../shared/dates';
 
 interface TransactionHistoryProps {
   isOpen: boolean;
@@ -74,8 +75,8 @@ export function TransactionHistory({
 
   const filteredTransactions = transactions.filter(tx => {
     if (typeFilter !== 'all' && tx.type !== typeFilter) return false;
-    if (dateRange.start && new Date(tx.date) < new Date(dateRange.start)) return false;
-    if (dateRange.end && new Date(tx.date) > new Date(dateRange.end)) return false;
+    if (dateRange.start && new Date(tx.date) < parseDateInput(dateRange.start)) return false;
+    if (dateRange.end && new Date(tx.date) > endOfDateInput(dateRange.end)) return false;
     return true;
   });
 

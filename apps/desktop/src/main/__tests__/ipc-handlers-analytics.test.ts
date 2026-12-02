@@ -99,9 +99,9 @@ describe('IPC Handlers - Analytics', () => {
       const account = ctx.db.createAccount(makeAccount({ name: 'Test' }))
       const category = ctx.db.createCategory({ name: 'Shopping', type: 'expense', icon: '🛒', color: '#3498DB', isDefault: false, parentId: null })
 
-      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -1000, date: new Date('2026-01-01') }))
-      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -2000, date: new Date('2026-01-15') }))
-      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -3000, date: new Date('2026-02-01') }))
+      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -1000, date: new Date(2026, 0, 1) }))
+      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -2000, date: new Date(2026, 0, 15) }))
+      ctx.db.createTransaction(makeTransaction({ accountId: account.id, categoryId: category.id, amount: -3000, date: new Date(2026, 1, 1) }))
 
       const handler = getHandler('analytics:getSpendingByCategory')
       const result = await handler!(mockEvent, '2026-01-01', '2026-01-31')

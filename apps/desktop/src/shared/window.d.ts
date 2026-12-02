@@ -140,6 +140,26 @@ export type ForecastGranularity = 'daily' | 'weekly' | 'monthly';
  */
 export type SpendingModel = 'recurring' | 'historical' | 'trends';
 
+/** One side of a suggested transfer pair (amounts in cents, decrypted). */
+export interface TransferPairSide {
+  id: string;
+  accountId: string;
+  date: Date;
+  description: string;
+  amount: number;
+  isInternalTransfer: boolean;
+}
+
+/** A likely transfer between two of the user's accounts. */
+export interface TransferPairSummary {
+  outflow: TransferPairSide;
+  inflow: TransferPairSide;
+  /** Inflow date minus outflow date, in days. */
+  daysApart: number;
+  confidence: 'high' | 'medium';
+  reason: string;
+}
+
 export interface ExtendedForecastOptions {
   forecastDays: number;
   granularity?: ForecastGranularity;
@@ -282,6 +302,10 @@ export interface API {
     samplesByPattern: (pattern: string, limit?: number, filterCategoryId?: string | null) => Promise<Transaction[]>;
     bulkDelete: (ids: string[]) => Promise<number>;
     bulkUpdateCategoryByIds: (ids: string[], categoryId: string | null) => Promise<number>;
+    /** Likely transfers between the user's own accounts (equal, opposite amounts a few days apart). */
+    findTransferPairs: (options?: { maxDaysApart?: number }) => Promise<TransferPairSummary[]>;
+    /** Flag transactions as internal transfers; returns how many were updated. */
+    markAsTransfers: (ids: string[]) => Promise<number>;
   };
 
   categories: {
@@ -307,6 +331,7 @@ export interface API {
     delete: (id: string) => Promise<boolean>;
     applyToTransactions: (onlyUncategorized: boolean) => Promise<{ updated: number; total: number }>;
     suggestCategory: (description: string) => Promise<string | null>;
+    suggestCategories: (descriptions: string[]) => Promise<(string | null)[]>;
   };
 
   import: {

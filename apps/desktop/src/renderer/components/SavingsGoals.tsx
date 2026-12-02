@@ -6,6 +6,7 @@ import EmptyState from './EmptyState';
 import OwnershipSelector from './OwnershipSelector';
 import ShareDialog from './ShareDialog';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { toDateInputValue, parseDateInput } from '../../shared/dates';
 
 const DEFAULT_COLORS = [
   '#EF4444', '#F97316', '#F59E0B', '#84CC16', '#22C55E',
@@ -95,7 +96,7 @@ export default function SavingsGoals() {
       await window.api.savingsGoals.update(id, {
         name: data.name?.trim(),
         targetAmount: Math.round(target * 100),
-        targetDate: data.targetDate ? new Date(data.targetDate) : null,
+        targetDate: data.targetDate ? parseDateInput(data.targetDate) : null,
         icon: data.icon,
         color: data.color,
         ownerId: data.ownerId || null,
@@ -202,7 +203,7 @@ export default function SavingsGoals() {
         name: formName.trim(),
         targetAmount: Math.round(target * 100),
         currentAmount: 0,
-        targetDate: formTargetDate ? new Date(formTargetDate) : null,
+        targetDate: formTargetDate ? parseDateInput(formTargetDate) : null,
         accountId: null,
         icon: formIcon,
         color: formColor,
@@ -234,7 +235,7 @@ export default function SavingsGoals() {
       id: goal.id,
       name: goal.name,
       targetAmount: (goal.targetAmount / 100).toString(),
-      targetDate: goal.targetDate ? new Date(goal.targetDate).toISOString().split('T')[0] : '',
+      targetDate: goal.targetDate ? toDateInputValue(goal.targetDate) : '',
       accountId: goal.accountId || '',
       icon: goal.icon || ICONS[0],
       color: goal.color || DEFAULT_COLORS[0],
