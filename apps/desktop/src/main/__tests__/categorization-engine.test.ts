@@ -145,13 +145,25 @@ describe('CategorizationEngine', () => {
       expect(rule3.pattern).toBe('amazon');
     });
 
-    it('should limit pattern to first 1-2 words', () => {
+    it('should build the pattern from the merchant name', () => {
       const groceries = db.getCategories().find(c => c.name === 'Groceries')!;
 
       const rule = engine.createRuleFromTransaction('THE HOME DEPOT STORE LOCATION', groceries.id);
 
-      // Should only take first 2 words
-      expect(rule.pattern).toBe('the home');
+      // The merchant, not just the first two words ("the home" would match unrelated merchants)
+      expect(rule.pattern).toBe('the home depot');
+    });
+
+    it('should skip bank boilerplate when building a pattern', () => {
+      const groceries = db.getCategories().find(c => c.name === 'Groceries')!;
+
+      const rule = engine.createRuleFromTransaction(
+        'PURCHASE                                AUTHORIZED ON   10/30 SAFEWAY #1000        SALEM          MA  S000000000000000   CARD 0000',
+        groceries.id
+      );
+
+      // Not "purchase authorized", which would match nearly every card purchase
+      expect(rule.pattern).toBe('safeway');
     });
   });
 

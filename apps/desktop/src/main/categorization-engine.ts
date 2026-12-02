@@ -5,6 +5,8 @@ import {
   getDefaultRules,
 } from '@ledgr/core';
 
+export type ImportCategorizer = (description: string, amount: number) => { categoryId: string; source: 'rule' | 'auto' } | null;
+
 /**
  * Categorization engine that automatically assigns categories to transactions
  * based on pattern matching rules
@@ -28,6 +30,23 @@ export class CategorizationEngine {
    */
   categorize(description: string): string | null {
     return this.coreEngine.categorize(description);
+  }
+
+  private importCategorizer: ImportCategorizer | null = null;
+
+  /** Use learned categories (your history) on import, not just rules. */
+  setImportCategorizer(fn: ImportCategorizer): void {
+    this.importCategorizer = fn;
+  }
+
+  /**
+   * Category for a newly imported transaction, and where it came from.
+   * Returns null when nothing is confident enough (left for review).
+   */
+  categorizeForImport(description: string, amount: number): { categoryId: string; source: 'rule' | 'auto' } | null {
+    if (this.importCategorizer) return this.importCategorizer(description, amount);
+    const categoryId = this.categorize(description);
+    return categoryId ? { categoryId, source: 'rule' } : null;
   }
 
   /**
