@@ -198,6 +198,43 @@ describe('Dashboard', () => {
     })
   })
 
+  it('shows last month in top categories when nothing is spent yet this month', async () => {
+    const now = new Date()
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 15)
+    mockApi.transactions.getAll.mockResolvedValue([
+      {
+        id: 'lm', accountId: '1', date: lastMonth, description: 'Grocery Store', amount: -8500,
+        categoryId: '1', isRecurring: false, importSource: 'file', createdAt: lastMonth,
+        fitId: null, isInternalTransfer: false, notes: null, isHidden: false,
+      },
+    ])
+    renderWithProviders(<Dashboard onNavigate={mockNavigate} />)
+
+    const label = lastMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    await waitFor(() => {
+      expect(screen.getByTestId('top-categories-period')).toHaveTextContent(`${label} · nothing spent yet this month`)
+    })
+  })
+
+  it('labels top categories with the current month when it has spending', async () => {
+    const now = new Date()
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    mockApi.transactions.getAll.mockResolvedValue([
+      {
+        id: 'tm', accountId: '1', date: today, description: 'Grocery Store', amount: -8500,
+        categoryId: '1', isRecurring: false, importSource: 'file', createdAt: today,
+        fitId: null, isInternalTransfer: false, notes: null, isHidden: false,
+      },
+    ])
+    renderWithProviders(<Dashboard onNavigate={mockNavigate} />)
+
+    const label = today.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    await waitFor(() => {
+      expect(screen.getByTestId('top-categories-period')).toHaveTextContent(label)
+    })
+    expect(screen.getByTestId('top-categories-period')).not.toHaveTextContent('nothing spent yet')
+  })
+
   it('navigates to transactions on account click', async () => {
     renderWithProviders(<Dashboard onNavigate={mockNavigate} />)
 
