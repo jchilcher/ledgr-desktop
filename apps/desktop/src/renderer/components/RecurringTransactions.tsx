@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { Account, Category, RecurringTransaction, RecurringFrequency } from '../../shared/types';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { toDateInputValue, parseDateInput } from '../../shared/dates';
 
 const RecurringTransactions: React.FC = () => {
   const { householdFilter, filterByOwnership } = useHousehold();
@@ -16,7 +17,7 @@ const RecurringTransactions: React.FC = () => {
     amount: '',
     categoryId: '',
     frequency: 'monthly' as RecurringFrequency,
-    startDate: new Date().toISOString().split('T')[0],
+    startDate: toDateInputValue(),
     endDate: ''
   });
 
@@ -92,9 +93,9 @@ const RecurringTransactions: React.FC = () => {
       amount: amountInCents,
       categoryId: formData.categoryId,
       frequency: formData.frequency,
-      startDate: new Date(formData.startDate),
-      endDate: formData.endDate ? new Date(formData.endDate) : undefined,
-      nextOccurrence: new Date(formData.startDate)
+      startDate: parseDateInput(formData.startDate),
+      endDate: formData.endDate ? parseDateInput(formData.endDate) : undefined,
+      nextOccurrence: parseDateInput(formData.startDate)
     };
 
     try {
@@ -120,11 +121,11 @@ const RecurringTransactions: React.FC = () => {
       categoryId: transaction.categoryId || '',
       frequency: transaction.frequency,
       startDate: transaction.startDate instanceof Date
-        ? transaction.startDate.toISOString().split('T')[0]
+        ? toDateInputValue(transaction.startDate)
         : transaction.startDate,
       endDate: transaction.endDate
         ? (transaction.endDate instanceof Date
-          ? transaction.endDate.toISOString().split('T')[0]
+          ? toDateInputValue(transaction.endDate)
           : transaction.endDate)
         : ''
     });
@@ -151,7 +152,7 @@ const RecurringTransactions: React.FC = () => {
       amount: '',
       categoryId: categories.length > 0 ? categories[0].id : '',
       frequency: 'monthly',
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: toDateInputValue(),
       endDate: ''
     });
     setEditingId(null);

@@ -7,6 +7,7 @@ import type {
 } from '../../shared/types';
 import { TWRTooltip, MWRTooltip, BenchmarkTooltip } from './PerformanceTooltips';
 import { PerformanceChart } from './PerformanceChart';
+import { toDateInputValue } from '../../shared/dates';
 
 const PERIOD_OPTIONS: Array<{ value: PerformancePeriod; label: string }> = [
   { value: '1D', label: '1D' },
@@ -172,7 +173,7 @@ export function PerformanceDashboard() {
               value={customDates.end}
               onChange={(e) => setCustomDates(prev => ({ ...prev, end: e.target.value }))}
               min={customDates.start || undefined}
-              max={new Date().toISOString().split('T')[0]}
+              max={toDateInputValue()}
             />
           </div>
         )}

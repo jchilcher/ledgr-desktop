@@ -41,6 +41,7 @@ describe('TransactionList', () => {
       },
       categoryRules: {
         suggestCategory: jest.fn().mockResolvedValue(null),
+        suggestCategories: jest.fn().mockImplementation((d: string[]) => Promise.resolve(d.map(() => null))),
       },
       reimbursements: {
         getSummary: jest.fn().mockResolvedValue({ status: 'none', originalAmount: 0, totalReimbursed: 0, netAmount: 0, links: [] }),

@@ -540,7 +540,7 @@ export function HoldingsTable({ accountId, accountName, onBack }: HoldingsTableP
       {selectedIds.size > 0 && (
         <div
           style={{
-            backgroundColor: 'var(--color-primary-bg)',
+            backgroundColor: 'var(--color-primary-light)',
             border: '1px solid var(--color-primary)',
             borderRadius: 'var(--radius-sm)',
             padding: '8px 16px',

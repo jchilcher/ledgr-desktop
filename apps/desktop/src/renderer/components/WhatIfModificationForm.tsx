@@ -65,7 +65,7 @@ const WhatIfModificationForm: React.FC<WhatIfModificationFormProps> = ({
         if (incomeAmount > 0) {
           mod = {
             type: 'add_income',
-            amountChange: incomeAmount * 100, // convert dollars to cents
+            amountChange: Math.round(incomeAmount * 100), // convert dollars to cents
             label: `Add $${incomeAmount}/mo income`,
           };
         }

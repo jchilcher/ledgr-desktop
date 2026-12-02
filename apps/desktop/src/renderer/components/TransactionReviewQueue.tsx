@@ -27,8 +27,11 @@ export default function TransactionReviewQueue() {
         window.api.categories.getAll(),
       ]);
 
+      // Imports file unmatched transactions under the "Uncategorized" category,
+      // so treat it the same as having no category.
+      const uncategorizedId = allCategories.find(c => c.name === 'Uncategorized')?.id;
       const uncategorized = allTransactions
-        .filter((txn) => txn.categoryId === null || txn.categoryId === undefined)
+        .filter((txn) => !txn.isHidden && (!txn.categoryId || txn.categoryId === uncategorizedId))
         .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
       setTransactions(uncategorized);
@@ -40,15 +43,16 @@ export default function TransactionReviewQueue() {
 
       // Fetch suggestions for uncategorized transactions
       const suggestionMap = new Map<string, string | null>();
-      const suggestionPromises = uncategorized.slice(0, 50).map(async (txn) => {
-        try {
-          const suggested = await window.api.categoryRules.suggestCategory(txn.description);
-          suggestionMap.set(txn.id, suggested);
-        } catch {
-          suggestionMap.set(txn.id, null);
-        }
-      });
-      await Promise.all(suggestionPromises);
+      try {
+        const suggested = await window.api.categoryRules.suggestCategories(uncategorized.map(t => t.description));
+        uncategorized.forEach((txn, i) => {
+          // The "Uncategorized" bucket is not a useful suggestion
+          const s = suggested[i];
+          suggestionMap.set(txn.id, s && s !== uncategorizedId ? s : null);
+        });
+      } catch {
+        // Suggestions are optional
+      }
       setSuggestions(suggestionMap);
     } catch (error) {
       console.error('Failed to load review queue data:', error);
