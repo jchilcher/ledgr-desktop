@@ -2,6 +2,44 @@
 
 All notable changes to Ledgr will be documented in this file.
 
+## [1.0.7] - 2026-12-01
+
+### Added
+
+- **Money at a glance** — The top of the Dashboard answers three questions: how much you have (spendable, set aside in savings, owed on cards), how much you've spent this month compared with what you usually spend by this point, and how much is safe to spend until your next paycheck.
+- **Safe to spend until payday** — Rebuilt from scratch. It counts only your spending accounts (checking by default), keeps enough for every bill until the paycheck after next plus your usual spending for the next pay period and a cushion, and shows the result as an amount and a per-day figure. "Show the math" walks through every step: balances, paychecks, bills, the lowest point your balance reaches, and the cushion. You can choose which accounts count as spendable and set the cushion.
+- **Risk mode with bill priorities** — Rank each bill as Must pay, Important, Can wait, or Can cut (Ledgr guesses from the name and category; housing, utilities, insurance, and loans start as Must pay, subscriptions as Can cut). When bills don't fit before payday, the Dashboard shows a plan: which bills to pay and when, what to pause or delay until after payday, a daily spending limit, and which companies to call ahead.
+- **Learned categories** — New imports are filed using what you did with the same merchant before, not just rules. In testing on real data this filed about 87% of new transactions automatically with 99% agreement. Guesses based only on words in the name are offered as suggestions and never applied automatically.
+- **Review by merchant** — The review queue groups uncategorized transactions by merchant with a suggestion and a plain-language reason for each, so one choice files every transaction from that merchant (and future ones). "Auto-file" handles everything Ledgr is confident about.
+- **Find transfers** — Transactions → Find Transfers pairs card payments and moves between your own accounts (equal and opposite amounts a few days apart) so they stop counting as both spending and income. Offered automatically after an import.
+- **Self-maintaining bills** — On startup and after every import, recurring items move their next date forward, expected payments are matched to the transactions that paid them, bill amounts follow what you actually pay (e.g. an escrow change), and reminders with no matching payment after 45 days are cleared. Possible duplicate items (the same bill entered twice) are flagged.
+- **Out-of-date account warning** — The Dashboard warns when an account hasn't had a transaction in a while, since its balance and spending may be wrong until you import.
+- **Rule health** — The Rules screen flags rules that disagree with how you categorize by hand (rules that are too broad).
+
+### Changed
+
+- **Your category choices are never overwritten** — Categories you pick by hand are remembered as yours; running rules or importing never changes them.
+- **Rules created from a transaction** use the merchant name ("safeway") instead of the first two words of the description, which for many banks was boilerplate like "purchase authorized". Rules also match descriptions with padded spacing.
+- **Readable names** — Recurring items, upcoming bills, the review queue, and the safe-to-spend breakdown show cleaned merchant names ("City of Mesa") instead of raw bank text.
+- **Analytics** — Tools are grouped by the question they answer (Where my money goes, Income, What's coming, When money is tight, Big picture) with plainer names; specialist tools are under "More tools".
+- **Uncategorized banner** shows how much spending isn't counted in any category, and counts transactions the same way as the review queue (excluding transfers).
+- **Top spending categories** shows last month, labelled, when nothing has been spent yet this month.
+- **Category suggestions** are fetched in one batch instead of one request per transaction.
+
+### Fixed
+
+- **Dates saved a day early** — Dates typed into forms (and `YYYY-MM-DD` dates in CSV imports) were saved as UTC midnight, which shows as the previous day west of UTC. All date inputs now use local dates, and a one-time repair moves affected dates to the day you picked.
+- **Recurring items stuck in the past** — Next dates were never moved forward, so upcoming bills showed months-old dates and Safe to Spend ignored every bill.
+- **Bills shown as overdue after being paid** — Payments are now matched to the transactions that paid them.
+- **Date ranges dropping the last day** — Spending, income vs. expenses, category trends, the transaction end-date filter, custom reports, and the Bill Calendar left out transactions on the last day of a range.
+- **Month-end bills** — Bills due on the 29th–31st no longer skip February, drift in the Bill Calendar, or add an extra month of bills to Safe to Spend.
+- **Bill reminders** — Weekly and biweekly bills get a reminder for every occurrence, and a bill due today is no longer marked overdue.
+- **Budget periods** — Weekly periods that start in the previous month and monthly periods on the 29th–31st end on the right day; transfers and hidden transactions no longer count against budgets.
+- **Review queue missed imported transactions** — Transactions filed under "Uncategorized" by imports now appear for review and in the Dashboard count.
+- **Hidden transactions** were counted in the Dashboard's monthly spending and income.
+- **Amount filters** — Min/max amount filters compare amounts without the sign, so "min $50" no longer hides every expense; transactions with an invalid amount can't be added.
+- **Missing theme colors** — Several backgrounds, borders, and badges used undefined colors and rendered blank.
+
 ## [1.0.6] - 2026-12-01
 
 ### Added
