@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Category, Account, Tag, EnhancedCategoryRule, AutomationRuleAction, AutomationActionType } from '../../shared/types';
+import type { RuleHealth } from '../../shared/money-types';
 
 const CategoryRules: React.FC = () => {
   const [rules, setRules] = useState<EnhancedCategoryRule[]>([]);
@@ -39,6 +40,8 @@ const CategoryRules: React.FC = () => {
 
   // Search/filter
   const [searchQuery, setSearchQuery] = useState('');
+  // Rules that keep disagreeing with how the user categorises by hand
+  const [ruleHealth, setRuleHealth] = useState<RuleHealth[]>([]);
 
   useEffect(() => {
     loadData();
@@ -63,6 +66,7 @@ const CategoryRules: React.FC = () => {
       // Sort by priority (highest first), then by pattern
       parsedRules.sort((a, b) => b.priority - a.priority || a.pattern.localeCompare(b.pattern));
       setRules(parsedRules);
+      window.api.categorize.ruleHealth().then(setRuleHealth).catch(() => setRuleHealth([]));
       setCategories(allCategories);
       setAccounts(allAccounts);
       setTags(allTags);
@@ -361,6 +365,25 @@ const CategoryRules: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <p style={{ color: 'var(--color-text-muted)', marginTop: '-8px' }}>
+        Most transactions are categorised automatically from your own past choices. Rules are for exceptions you
+        want to force, like &quot;anything from Costco is Groceries&quot;.
+      </p>
+
+      {ruleHealth.length > 0 && (
+        <div role="alert" data-testid="rule-health" style={{ padding: '10px 14px', marginBottom: '16px', borderRadius: 'var(--radius-md)', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)' }}>
+          <strong>Rules that disagree with you:</strong>
+          <ul style={{ margin: '6px 0 0', paddingLeft: '20px' }}>
+            {ruleHealth.slice(0, 8).map(h => (
+              <li key={h.ruleId}>
+                &quot;{h.pattern}&quot; matches {h.matches} transactions, but you filed {h.disagreements} of them somewhere else.
+                It may be too broad: edit or delete it so it stops miscategorising new imports.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div style={{ marginBottom: '20px' }}>
         <input

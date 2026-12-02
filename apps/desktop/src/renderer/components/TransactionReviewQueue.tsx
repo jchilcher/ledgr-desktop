@@ -1,14 +1,15 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Transaction, Category } from '../../shared/types';
+import MerchantReview from './MerchantReview';
 
-type ReviewMode = 'card' | 'list';
+type ReviewMode = 'merchant' | 'card' | 'list';
 
 export default function TransactionReviewQueue() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [suggestions, setSuggestions] = useState<Map<string, string | null>>(new Map());
   const [loading, setLoading] = useState(true);
-  const [mode, setMode] = useState<ReviewMode>('card');
+  const [mode, setMode] = useState<ReviewMode>('merchant');
 
   // Card mode state
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -31,7 +32,7 @@ export default function TransactionReviewQueue() {
       // so treat it the same as having no category.
       const uncategorizedId = allCategories.find(c => c.name === 'Uncategorized')?.id;
       const uncategorized = allTransactions
-        .filter((txn) => !txn.isHidden && (!txn.categoryId || txn.categoryId === uncategorizedId))
+        .filter((txn) => !txn.isHidden && !txn.isInternalTransfer && (!txn.categoryId || txn.categoryId === uncategorizedId))
         .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
       setTransactions(uncategorized);
@@ -44,7 +45,9 @@ export default function TransactionReviewQueue() {
       // Fetch suggestions for uncategorized transactions
       const suggestionMap = new Map<string, string | null>();
       try {
-        const suggested = await window.api.categoryRules.suggestCategories(uncategorized.map(t => t.description));
+        const suggested = await window.api.categoryRules.suggestCategories(
+          uncategorized.map(t => ({ description: t.description, amount: t.amount }))
+        );
         uncategorized.forEach((txn, i) => {
           // The "Uncategorized" bucket is not a useful suggestion
           const s = suggested[i];
@@ -246,7 +249,7 @@ export default function TransactionReviewQueue() {
     return <div style={{ padding: '20px' }}>Loading review queue...</div>;
   }
 
-  if (transactions.length === 0) {
+  if (transactions.length === 0 && mode !== 'merchant') {
     return (
       <div className="review-queue" style={{ padding: '20px' }}>
         <h2>Transaction Review Queue</h2>
@@ -267,19 +270,33 @@ export default function TransactionReviewQueue() {
         <h2 style={{ marginBottom: 0 }}>Transaction Review Queue</h2>
         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
           <button
+            className={`btn ${mode === 'merchant' ? 'btn-primary' : 'btn-secondary'}`}
+            onClick={() => setMode('merchant')}
+          >
+            By Merchant
+          </button>
+          <button
             className={`btn ${mode === 'card' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setMode('card')}
+            onClick={() => { if (mode === 'merchant') loadData(); setMode('card'); }}
           >
             Card View
           </button>
           <button
             className={`btn ${mode === 'list' ? 'btn-primary' : 'btn-secondary'}`}
-            onClick={() => setMode('list')}
+            onClick={() => { if (mode === 'merchant') loadData(); setMode('list'); }}
           >
             List View
           </button>
         </div>
       </div>
+
+      {mode === 'merchant' && (
+        <MerchantReview categories={categories} onChanged={() => { /* list/card views reload on switch */ }} />
+      )}
+
+      {mode !== 'merchant' && transactions.length === 0 && (
+        <p style={{ color: 'var(--color-text-muted)' }}>No uncategorized transactions to review.</p>
+      )}
 
       {mode === 'card' && currentTransaction && (
         <div>

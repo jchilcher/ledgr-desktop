@@ -326,18 +326,19 @@ export function commitTransactionImport(
         // (user explicitly wants to add even though it's a duplicate)
       }
 
-      // Auto-categorize using rules; fall back to "Uncategorized"
-      const suggestedCategoryId = categorizationEngine.categorize(row.description);
-      const categoryId = suggestedCategoryId || uncategorizedCategory.id;
-
-      // Create the transaction (convert dollar amount to cents for storage)
+      // Auto-categorize from your history and rules; fall back to "Uncategorized"
       const amountInCents = Math.round(row.amount * 100);
+      const suggested = categorizationEngine.categorizeForImport(row.description, amountInCents);
+      const categoryId = suggested?.categoryId || uncategorizedCategory.id;
+
+      // Create the transaction (amount stored in cents)
       const newTx = db.createTransaction({
         accountId,
         date: row.date,
         description: row.description,
         amount: amountInCents,
         categoryId,
+        categorySource: suggested?.source ?? null,
         isRecurring: false,
         importSource: 'file',
       });

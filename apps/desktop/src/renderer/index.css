@@ -4104,3 +4104,97 @@ select option {
 .lock-member-avatar:hover { border-color: var(--color-primary); background-color: var(--color-hover); }
 .lock-member-avatar-circle { width: 56px; height: 56px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 1.4rem; }
 .lock-member-avatar-name { font-size: 0.85rem; font-weight: 500; }
+
+/* ===== Money overview + spending plan ===== */
+.money-card {
+  font: inherit;
+  color: inherit;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.money-card:hover:not(:disabled) {
+  border-color: var(--color-primary);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.money-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.muted {
+  color: var(--color-text-muted);
+}
+.plan-section {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+  margin-top: var(--space-3);
+}
+.plan-section h4 {
+  margin: 0 0 var(--space-2);
+}
+.plan-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 4px 0;
+  font-size: 14px;
+}
+.plan-row > span:last-child {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.plan-subhead {
+  margin-top: var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-text-muted);
+}
+.plan-total {
+  border-top: 1px solid var(--color-border);
+  margin-top: 4px;
+  padding-top: 6px;
+  font-weight: 700;
+}
+.priority-chip {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  font-size: 11px;
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+.priority-chip.priority-essential { border-color: var(--color-danger); color: var(--color-danger); }
+.priority-chip.priority-important { border-color: var(--color-warning); color: var(--color-warning); }
+.priority-chip.priority-optional { border-style: dashed; }
+
+/* ===== Review by merchant ===== */
+.review-group {
+  display: grid;
+  grid-template-columns: minmax(180px, 2fr) auto minmax(220px, 2fr) auto;
+  gap: var(--space-3);
+  align-items: center;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.review-group:hover {
+  background: var(--color-surface-hover);
+}
+.review-group .reason {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.confidence-pill {
+  display: inline-block;
+  font-size: 11px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  background: var(--color-primary-light);
+  color: var(--color-primary);
+  margin-left: 6px;
+}

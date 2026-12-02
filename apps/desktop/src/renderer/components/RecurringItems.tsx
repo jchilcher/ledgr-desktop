@@ -8,6 +8,11 @@ import ShareDialog from './ShareDialog';
 import { useHousehold } from '../contexts/HouseholdContext';
 import TransactionPickerModal from './TransactionPickerModal';
 import { toDateInputValue, parseDateInput, startOfToday } from '../../shared/dates';
+import type { BillPriority } from '../../shared/types';
+import type { MaintenanceSummary } from '../../shared/money-types';
+import { PRIORITY_LABELS, PRIORITY_HELP } from '../../shared/money-types';
+
+const PRIORITY_OPTIONS: BillPriority[] = ['essential', 'important', 'flexible', 'optional'];
 
 type FilterMode = 'all' | 'bills' | 'subscriptions' | 'cashflow';
 
@@ -63,6 +68,9 @@ export default function RecurringItems() {
   const [items, setItems] = useState<RecurringItem[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [maintenance, setMaintenance] = useState<MaintenanceSummary | null>(null);
+  const [displayNames, setDisplayNames] = useState<Map<string, string>>(new Map());
+  const [priorities, setPriorities] = useState<Record<string, { priority: BillPriority; isDefault: boolean }>>({});
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -144,6 +152,9 @@ export default function RecurringItems() {
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
+      // Keep items current first: roll dates forward, match payments to transactions
+      const summary = await window.api.recurring.maintain().catch(() => null);
+      setMaintenance(summary);
       const [allItems, allAccounts, allCategories, authStatuses] = await Promise.all([
         window.api.recurring.getAll(),
         window.api.accounts.getAll(),
@@ -152,11 +163,15 @@ export default function RecurringItems() {
       ]);
       const visibleItems = filterByOwnership(allItems);
       setItems(visibleItems);
+      const [names, prio] = await Promise.all([
+        window.api.recurring.displayNames(visibleItems.map(i => i.description)).catch(() => null),
+        window.api.recurring.getPriorities().catch(() => ({} as Record<string, { priority: BillPriority; isDefault: boolean }>)),
+      ]);
+      setPriorities(prio);
+      setDisplayNames(new Map(visibleItems.map((i, idx) => [i.id, names?.[idx] || i.description])));
       setAccounts(allAccounts);
       setCategories(allCategories);
       setMemberAuthStatus(authStatuses);
-
-      await window.api.recurringPayments.generate();
 
       const currentPayments = await window.api.recurringPayments.getForCurrentPeriod();
       const pMap = new Map<string, RecurringPayment>();
@@ -646,7 +661,24 @@ export default function RecurringItems() {
             </label>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                <h4 style={{ margin: 0 }}>{item.description}</h4>
+                <h4 style={{ margin: 0 }} title={item.description}>{displayNames.get(item.id) || item.description}</h4>
+                {item.amount < 0 && (item.itemType === 'bill' || item.itemType === 'subscription') && (() => {
+                  const current: BillPriority = item.priority ?? priorities[item.id]?.priority ?? 'important';
+                  return (
+                    <select
+                      value={current}
+                      onChange={async e => {
+                        await window.api.recurring.setPriority(item.id, e.target.value as BillPriority);
+                        setItems(prev => prev.map(x => (x.id === item.id ? { ...x, priority: e.target.value as BillPriority } : x)));
+                      }}
+                      title={`When money is short: ${PRIORITY_HELP[current]}${item.priority ? '' : ' (guessed; change if wrong)'}`}
+                      aria-label={`Priority for ${displayNames.get(item.id) || item.description}`}
+                      style={{ fontSize: '11px', padding: '1px 4px' }}
+                    >
+                      {PRIORITY_OPTIONS.map(p => <option key={p} value={p}>{PRIORITY_LABELS[p]}</option>)}
+                    </select>
+                  );
+                })()}
                 {item.itemType === 'bill' && (
                   <span style={{
                     padding: '2px 8px',
@@ -803,6 +835,24 @@ export default function RecurringItems() {
           {showForm ? 'Cancel' : '+ Add Recurring Item'}
         </button>
       </div>
+
+      {maintenance && (maintenance.paymentsMatched > 0 || maintenance.amountsUpdated.length > 0 || maintenance.datesRolledForward > 0) && (
+        <div role="status" data-testid="recurring-upkeep" style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--radius-md)', background: 'var(--color-success-bg)', border: '1px solid var(--color-success)', fontSize: '14px' }}>
+          Kept up to date automatically:
+          {maintenance.paymentsMatched > 0 && ` matched ${maintenance.paymentsMatched} payment${maintenance.paymentsMatched === 1 ? '' : 's'} to your transactions;`}
+          {maintenance.datesRolledForward > 0 && ` moved ${maintenance.datesRolledForward} next date${maintenance.datesRolledForward === 1 ? '' : 's'} forward;`}
+          {maintenance.amountsUpdated.length > 0 && ` updated ${maintenance.amountsUpdated.map(a => `${a.name} to ${formatCurrency(a.amount)}`).join(', ')} to match what you actually paid`}
+          {maintenance.paymentsRetired > 0 && `; cleared ${maintenance.paymentsRetired} old reminder${maintenance.paymentsRetired === 1 ? '' : 's'} with no matching payment`}
+        </div>
+      )}
+      {maintenance && maintenance.possibleDuplicates.length > 0 && (
+        <div role="alert" data-testid="recurring-duplicates" style={{ padding: '10px 14px', marginBottom: '12px', borderRadius: 'var(--radius-md)', background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)', fontSize: '14px' }}>
+          <strong>Possible duplicates:</strong>{' '}
+          {maintenance.possibleDuplicates.map(d => d.name).join(', ')} appear{maintenance.possibleDuplicates.length === 1 ? 's' : ''} twice
+          on the same schedule, so {maintenance.possibleDuplicates.length === 1 ? 'it is' : 'they are'} counted twice in forecasts and safe-to-spend.
+          Turn one off (checkbox) or delete it if it&apos;s the same bill.
+        </div>
+      )}
 
       {/* Filter tabs */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
