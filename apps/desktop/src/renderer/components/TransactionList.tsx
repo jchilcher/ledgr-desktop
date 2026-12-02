@@ -5,6 +5,8 @@ import { EditableText, EditableNumber, EditableDate, EditableSelect } from './in
 import ReimbursementModal from './ReimbursementModal';
 import SplitTransactionModal from './SplitTransactionModal';
 import AttachmentPanel from './AttachmentPanel';
+import TransferMatchModal from './TransferMatchModal';
+import { toDateInputValue, parseDateInput, endOfDateInput } from '../../shared/dates';
 
 // Inline notes cell with click-to-edit behavior
 const NotesCell: React.FC<{ value: string; onSave: (value: string) => void }> = ({ value, onSave }) => {
@@ -155,10 +157,14 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
   // Scroll position preservation
   const scrollPositionRef = useRef<number | null>(null);
 
+  // Transfer matching modal and its result notice
+  const [showTransferModal, setShowTransferModal] = useState(false);
+  const [transferNotice, setTransferNotice] = useState<string | null>(null);
+
   // Add transaction modal
   const [showAddModal, setShowAddModal] = useState(false);
   const [newTransaction, setNewTransaction] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: toDateInputValue(),
     description: '',
     amount: '',
     categoryId: '',
@@ -182,7 +188,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
       const amountInCents = Math.round(amount * 100);
 
       await window.api.transactions.update(id, {
-        date: data.date ? new Date(data.date) : undefined,
+        date: data.date ? parseDateInput(data.date) : undefined,
         description: data.description.trim(),
         amount: amountInCents,
         categoryId: data.categoryId || null,
@@ -270,20 +276,15 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
     );
     const newSuggestions = new Map<string, string>();
 
-    // Process suggestions in parallel for better performance
-    const suggestionPromises = needsSuggestion.map(async (tx) => {
-      const suggested = await window.api.categoryRules.suggestCategory(tx.description);
+    // One batched IPC call instead of one per transaction
+    const suggested = needsSuggestion.length > 0
+      ? await window.api.categoryRules.suggestCategories(needsSuggestion.map(tx => tx.description))
+      : [];
+    needsSuggestion.forEach((tx, i) => {
       // Only suggest if it's different from the current category
-      if (suggested && suggested !== tx.categoryId) {
-        return { id: tx.id, categoryId: suggested };
-      }
-      return null;
-    });
-
-    const results = await Promise.all(suggestionPromises);
-    results.forEach(result => {
-      if (result) {
-        newSuggestions.set(result.id, result.categoryId);
+      const categoryId = suggested[i];
+      if (categoryId && categoryId !== tx.categoryId) {
+        newSuggestions.set(tx.id, categoryId);
       }
     });
 
@@ -347,20 +348,21 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
       // Date range filter
       if (startDate) {
         const txDate = new Date(tx.date);
-        const start = new Date(startDate);
+        const start = parseDateInput(startDate);
         if (txDate < start) return false;
       }
       if (endDate) {
         const txDate = new Date(tx.date);
-        const end = new Date(endDate);
+        const end = endOfDateInput(endDate);
         if (txDate > end) return false;
       }
 
       // Amount filter (user enters dollars, tx.amount is in cents)
-      if (minAmount && tx.amount < parseFloat(minAmount) * 100) {
+      // Compare magnitudes so "min $50" matches $50+ expenses as well as income
+      if (minAmount && Math.abs(tx.amount) < Math.round(parseFloat(minAmount) * 100)) {
         return false;
       }
-      if (maxAmount && tx.amount > parseFloat(maxAmount) * 100) {
+      if (maxAmount && Math.abs(tx.amount) > Math.round(parseFloat(maxAmount) * 100)) {
         return false;
       }
 
@@ -479,9 +481,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
   const handleStartInlineEdit = (tx: Transaction) => {
     inlineEdit.startEdit(tx.id, {
       id: tx.id,
-      date: tx.date instanceof Date
-        ? tx.date.toISOString().split('T')[0]
-        : new Date(tx.date).toISOString().split('T')[0],
+      date: toDateInputValue(tx.date),
       description: tx.description,
       amount: (tx.amount / 100).toString(), // Convert cents to dollars for editing
       categoryId: tx.categoryId || '',
@@ -600,7 +600,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
 
   const openAddModal = () => {
     setNewTransaction({
-      date: new Date().toISOString().split('T')[0],
+      date: toDateInputValue(),
       description: '',
       amount: '',
       categoryId: categories[0]?.id || '',
@@ -621,12 +621,13 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
 
     try {
       const amount = parseFloat(newTransaction.amount);
+      if (isNaN(amount) || amount === 0) return;
       const finalAmount = newTransaction.isExpense ? -Math.abs(amount) : Math.abs(amount);
       // Convert dollars to cents for storage
       const amountInCents = Math.round(finalAmount * 100);
 
       await window.api.transactions.create({
-        date: new Date(newTransaction.date),
+        date: parseDateInput(newTransaction.date),
         description: newTransaction.description.trim(),
         amount: amountInCents,
         categoryId: newTransaction.categoryId || null,
@@ -742,20 +743,52 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
         <div style={{ backgroundColor: 'var(--color-success)', color: 'white', padding: 'var(--space-3)', borderRadius: 'var(--radius-sm)', flex: 1, marginRight: 'var(--space-3)' }}>
           <strong>💡 Tip:</strong> Use the &quot;Apply to All&quot; button in the Actions column to categorize multiple similar transactions at once!
         </div>
-        <button
-          onClick={openAddModal}
-          className="btn btn-primary"
-          data-testid="add-transaction-btn"
-        >
-          + Add Transaction
-        </button>
+        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+          <button
+            onClick={() => { setTransferNotice(null); setShowTransferModal(true); }}
+            className="btn btn-secondary"
+            title="Find card payments and moves between your accounts that are counted as spending"
+            data-testid="find-transfers-btn"
+          >
+            ⇄ Find Transfers
+          </button>
+          <button
+            onClick={openAddModal}
+            className="btn btn-primary"
+            data-testid="add-transaction-btn"
+          >
+            + Add Transaction
+          </button>
+        </div>
       </div>
+
+      {transferNotice && (
+        <div
+          role="status"
+          style={{ backgroundColor: 'var(--color-primary-light)', border: '1px solid var(--color-primary)', borderRadius: 'var(--radius-sm)', padding: 'var(--space-3)', marginBottom: 'var(--space-4)', display: 'flex', justifyContent: 'space-between' }}
+        >
+          <span>{transferNotice}</span>
+          <button className="btn btn-secondary" onClick={() => setTransferNotice(null)} aria-label="Dismiss">✕</button>
+        </div>
+      )}
+
+      {showTransferModal && (
+        <TransferMatchModal
+          accounts={accounts}
+          onClose={() => setShowTransferModal(false)}
+          onMarked={async (count) => {
+            setShowTransferModal(false);
+            setTransferNotice(`Marked ${count} transfer pair${count !== 1 ? 's' : ''}. They no longer count as spending or income.`);
+            await loadData();
+          }}
+        />
+      )}
 
       {/* Bulk Action Bar */}
       {selectedIds.size > 0 && (
         <div
           style={{
-            backgroundColor: 'var(--color-primary-bg)',
+            backgroundColor: 'var(--color-primary-light)',
             border: '1px solid var(--color-primary)',
             borderRadius: 'var(--radius-sm)',
             padding: 'var(--space-3)',
@@ -1096,7 +1129,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
                             fontSize: '10px',
                             fontWeight: 600,
                             color: 'var(--color-primary)',
-                            background: 'var(--color-primary-bg, rgba(59, 130, 246, 0.1))',
+                            background: 'var(--color-primary-light, rgba(59, 130, 246, 0.1))',
                             padding: '1px 5px',
                             borderRadius: '3px',
                             cursor: 'pointer',

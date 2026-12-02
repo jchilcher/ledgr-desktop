@@ -1,4 +1,5 @@
 import React from 'react';
+import { parseDateInput } from '../../../shared/dates';
 
 interface EditableDateProps {
   value: string; // ISO date string (YYYY-MM-DD)
@@ -16,7 +17,7 @@ interface EditableDateProps {
 
 const defaultFormatDisplay = (dateString: string): string => {
   if (!dateString) return '';
-  const date = new Date(dateString);
+  const date = parseDateInput(dateString);
   return date.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Holding } from '../../shared/types';
+import { parseDateInput } from '../../shared/dates';
 
 interface HoldingFormProps {
   accountId: string;
@@ -145,7 +146,7 @@ export function HoldingForm({ accountId, holding, onSave, onCancel }: HoldingFor
       return;
     }
 
-    const date = new Date(purchaseDate);
+    const date = parseDateInput(purchaseDate);
     if (date > new Date()) {
       setError('Purchase date cannot be in the future');
       return;

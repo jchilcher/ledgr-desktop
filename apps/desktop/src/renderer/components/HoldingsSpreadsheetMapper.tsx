@@ -422,12 +422,12 @@ export const HoldingsSpreadsheetMapper: React.FC<HoldingsSpreadsheetMapperProps>
         }
 
         .header-row {
-          background: var(--color-primary-bg, rgba(59, 130, 246, 0.12));
+          background: var(--color-primary-light, rgba(59, 130, 246, 0.12));
           font-weight: 600;
         }
 
         .header-row td.cell {
-          background: var(--color-primary-bg, rgba(59, 130, 246, 0.12)) !important;
+          background: var(--color-primary-light, rgba(59, 130, 246, 0.12)) !important;
         }
 
         .meta-row {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { InvestmentTransactionType, Investment } from '../../shared/types';
+import { toDateInputValue, parseDateInput } from '../../shared/dates';
 
 interface TransactionEntryModalProps {
   isOpen: boolean;
@@ -35,7 +36,7 @@ export function TransactionEntryModal({
   editTransaction,
 }: TransactionEntryModalProps) {
   const [type, setType] = useState<InvestmentTransactionType>('buy');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(toDateInputValue());
   const [shares, setShares] = useState('');
   const [pricePerShare, setPricePerShare] = useState('');
   const [fees, setFees] = useState('0');
@@ -50,7 +51,7 @@ export function TransactionEntryModal({
   useEffect(() => {
     if (editTransaction) {
       setType(editTransaction.type);
-      setDate(new Date(editTransaction.date).toISOString().split('T')[0]);
+      setDate(toDateInputValue(editTransaction.date));
       setShares(String(editTransaction.shares / 10000)); // Convert from stored format
       setPricePerShare(String(editTransaction.pricePerShare / 100)); // Convert from cents
       setFees(String(editTransaction.fees / 100));
@@ -70,7 +71,7 @@ export function TransactionEntryModal({
 
   const resetForm = () => {
     setType('buy');
-    setDate(new Date().toISOString().split('T')[0]);
+    setDate(toDateInputValue());
     setShares('');
     setPricePerShare('');
     setFees('0');
@@ -112,7 +113,7 @@ export function TransactionEntryModal({
       const transactionData = {
         holdingId: holding.id,
         type,
-        date: new Date(date),
+        date: parseDateInput(date),
         shares: type === 'sell' ? -Math.abs(sharesInt) : sharesInt,
         pricePerShare: priceInt,
         totalAmount: totalInt,

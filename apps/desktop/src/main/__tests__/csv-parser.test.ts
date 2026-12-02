@@ -37,12 +37,12 @@ describe('CSV Parser', () => {
       expect(result.success).toBe(true);
       expect(result.transactions.length).toBe(3);
       expect(result.transactions[0]).toMatchObject({
-        date: new Date('2026-01-15'),
+        date: new Date(2026, 0, 15), // local midnight, like the other date formats
         description: 'Grocery Store',
         amount: -50.00,
       });
       expect(result.transactions[1]).toMatchObject({
-        date: new Date('2026-01-16'),
+        date: new Date(2026, 0, 16),
         description: 'Salary Deposit',
         amount: 2000.00,
       });

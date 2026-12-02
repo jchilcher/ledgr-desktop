@@ -3,6 +3,7 @@ import { PieChart, Pie, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Toolti
 import { BudgetGoal } from '../../shared/types';
 import ChartExportButton from './ChartExportButton';
 import { useHousehold } from '../contexts/HouseholdContext';
+import { toDateInputValue } from '../../shared/dates';
 
 interface SpendingData {
   categoryId: string;
@@ -106,7 +107,7 @@ const formatDateShort = (d: Date): string => {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 };
 
-const toDateString = (d: Date): string => d.toISOString().split('T')[0];
+const toDateString = (d: Date): string => toDateInputValue(d);
 
 const SpendingVisualization: React.FC = () => {
   const { householdFilter } = useHousehold();
@@ -166,8 +167,8 @@ const SpendingVisualization: React.FC = () => {
     }
 
     return {
-      start: start.toISOString().split('T')[0],
-      end: end.toISOString().split('T')[0],
+      start: toDateInputValue(start),
+      end: toDateInputValue(end),
     };
   };
 
@@ -181,8 +182,8 @@ const SpendingVisualization: React.FC = () => {
     const compEnd = new Date(endMs - duration);
 
     return {
-      start: compStart.toISOString().split('T')[0],
-      end: compEnd.toISOString().split('T')[0],
+      start: toDateInputValue(compStart),
+      end: toDateInputValue(compEnd),
     };
   };
 

@@ -1,6 +1,8 @@
 import React, { useState, useCallback } from 'react';
 import { CSVSpreadsheetMapper } from './CSVSpreadsheetMapper';
 import { TransactionImportPreview } from './TransactionImportPreview';
+import TransferMatchModal from './TransferMatchModal';
+import type { Account } from '../../shared/types';
 
 type ImportStep = 'select' | 'spreadsheet' | 'preview' | 'complete';
 type DuplicateAction = 'skip' | 'replace' | 'add';
@@ -80,6 +82,12 @@ export const TransactionImport: React.FC<TransactionImportProps> = ({
     skipped: number;
     errors: number;
   } | null>(null);
+
+  // After import: likely transfers (e.g. card payments) the new rows created
+  const [transferPairCount, setTransferPairCount] = useState(0);
+  const [transferAccounts, setTransferAccounts] = useState<Account[]>([]);
+  const [showTransfers, setShowTransfers] = useState(false);
+  const [transfersMarked, setTransfersMarked] = useState<number | null>(null);
 
   // Step 1: Select file
   const handleSelectFile = useCallback(async () => {
@@ -218,6 +226,18 @@ export const TransactionImport: React.FC<TransactionImportProps> = ({
         errors: result.errors,
       });
       setStep('complete');
+
+      // Non-blocking check for transfers involving this account
+      if (result.imported > 0) {
+        Promise.all([window.api.transactions.findTransferPairs(), window.api.accounts.getAll()])
+          .then(([pairs, accts]) => {
+            setTransferAccounts(accts);
+            setTransferPairCount(pairs.filter(p =>
+              p.confidence === 'high' && (p.outflow.accountId === accountId || p.inflow.accountId === accountId)
+            ).length);
+          })
+          .catch(() => { /* optional hint */ });
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unknown error');
     } finally {
@@ -338,7 +358,27 @@ export const TransactionImport: React.FC<TransactionImportProps> = ({
                   Failed to import <strong>{importResult?.errors}</strong> rows.
                 </p>
               )}
+              {transfersMarked !== null ? (
+                <p className="result-success" data-testid="import-transfers-marked">
+                  Marked <strong>{transfersMarked}</strong> transfer pair{transfersMarked !== 1 ? 's' : ''}.
+                </p>
+              ) : transferPairCount > 0 && (
+                <p data-testid="import-transfer-hint">
+                  Found <strong>{transferPairCount}</strong> likely transfer{transferPairCount !== 1 ? 's' : ''} (card
+                  payments or moves between your accounts) that would otherwise count as spending.{' '}
+                  <button className="btn btn-secondary" onClick={() => setShowTransfers(true)}>
+                    Review transfers
+                  </button>
+                </p>
+              )}
             </div>
+            {showTransfers && (
+              <TransferMatchModal
+                accounts={transferAccounts}
+                onClose={() => setShowTransfers(false)}
+                onMarked={(count) => { setShowTransfers(false); setTransfersMarked(count); }}
+              />
+            )}
             <button className="btn btn-primary" onClick={handleComplete}>
               Done
             </button>

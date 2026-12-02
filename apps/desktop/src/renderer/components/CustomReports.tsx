@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Category, Account, BudgetGoal, BudgetVsActualReport, BudgetVsActualRow, BudgetVsActualTotals, SavedReport } from '../../shared/types';
+import { toDateInputValue, parseDateInput, endOfDateInput } from '../../shared/dates';
 
 type ReportType = 'spending_summary' | 'income_report' | 'category_analysis' | 'net_worth' | 'budget_vs_actual' | 'custom';
 
@@ -29,8 +30,8 @@ export function CustomReports() {
 
   const [config, setConfig] = useState<ReportConfig>({
     type: 'spending_summary',
-    startDate: new Date(new Date().setMonth(new Date().getMonth() - 1)).toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
+    startDate: toDateInputValue(new Date(new Date().setMonth(new Date().getMonth() - 1))),
+    endDate: toDateInputValue(),
     categoryIds: [],
     accountIds: [],
     includeCharts: true,
@@ -110,9 +111,9 @@ export function CustomReports() {
     startDate: string,
     endDate: string
   ): Promise<BudgetVsActualReport> => {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const daysInRange = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    const start = parseDateInput(startDate);
+    const end = endOfDateInput(endDate);
+    const daysInRange = Math.round((parseDateInput(endDate).getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
 
     // Fetch budget goals and transactions
     const [budgetGoals, transactions, allCategories] = await Promise.all([
@@ -186,8 +187,8 @@ export function CustomReports() {
     setIsGenerating(true);
     try {
       // Generate preview data based on report type
-      const startTimestamp = new Date(config.startDate).getTime();
-      const endTimestamp = new Date(config.endDate).getTime();
+      const startTimestamp = parseDateInput(config.startDate).getTime();
+      const endTimestamp = endOfDateInput(config.endDate).getTime();
 
       // Fetch transactions for the date range
       const transactions = await window.api.transactions.getAll();

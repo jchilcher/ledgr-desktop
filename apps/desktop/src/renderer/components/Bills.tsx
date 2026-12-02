@@ -219,19 +219,23 @@ export default function Bills() {
   };
 
   const getNextDueDate = (bill: Bill): Date => {
+    // Clamp the due day to short months (due on the 31st -> Feb 28), and treat
+    // a bill due today as due today rather than next month.
     const now = new Date();
-    const nextDue = new Date(now.getFullYear(), now.getMonth(), bill.dueDay);
-    if (nextDue < now) {
-      nextDue.setMonth(nextDue.getMonth() + 1);
-    }
-    return nextDue;
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const dueIn = (monthOffset: number) => {
+      const lastDay = new Date(now.getFullYear(), now.getMonth() + monthOffset + 1, 0).getDate();
+      return new Date(now.getFullYear(), now.getMonth() + monthOffset, Math.min(bill.dueDay, lastDay));
+    };
+    const thisMonth = dueIn(0);
+    return thisMonth >= today ? thisMonth : dueIn(1);
   };
 
   const getDaysUntilDue = (bill: Bill): number => {
     const nextDue = getNextDueDate(bill);
     const now = new Date();
-    const diffTime = nextDue.getTime() - now.getTime();
-    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return Math.round((nextDue.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
   };
 
   const categoryOptions = categories.map(cat => ({
