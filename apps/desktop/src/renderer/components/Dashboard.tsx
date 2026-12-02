@@ -43,6 +43,10 @@ interface DashboardStats {
   recentTransactions: Transaction[];
   accounts: Account[];
   topCategories: { category: Category; amount: number }[];
+  /** Month the top categories cover, e.g. "November 2026" */
+  topCategoriesPeriod: string;
+  /** True when this month has no spending yet and last month is shown instead */
+  topCategoriesIsFallback: boolean;
 }
 
 interface UpcomingBill {
@@ -116,6 +120,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
     recentTransactions: [],
     accounts: [],
     topCategories: [],
+    topCategoriesPeriod: '',
+    topCategoriesIsFallback: false,
   });
   const [categories, setCategories] = useState<Category[]>([]);
   const [balanceWarnings, setBalanceWarnings] = useState<BalanceWarning[]>([]);
@@ -303,49 +309,75 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         .sort((a: Transaction, b: Transaction) => new Date(b.date).getTime() - new Date(a.date).getTime())
         .slice(0, 10);
 
-      const expenseTransactions = analyticsTransactions.filter((txn: Transaction) => txn.amount < 0 && txn.categoryId);
-      const expenseIds = expenseTransactions.map((txn: Transaction) => txn.id);
-      const splitsByParent = new Map<string, TransactionSplit[]>();
-      if (expenseIds.length > 0) {
-        try {
-          const allSplits = await window.api.splits.getByTransactionIds(expenseIds);
-          for (const split of allSplits) {
-            const existing = splitsByParent.get(split.parentTransactionId) || [];
-            existing.push(split);
-            splitsByParent.set(split.parentTransactionId, existing);
-          }
-        } catch { /* splits not available */ }
-      }
-
-      const categorySpending = new Map<string, number>();
-      expenseTransactions.forEach((txn: Transaction) => {
-        const reimbursed = expenseReimbursements.get(txn.id) || 0;
-        const netAmount = Math.abs(txn.amount) - reimbursed;
-        if (netAmount <= 0) return;
-
-        const txSplits = splitsByParent.get(txn.id);
-        if (txSplits && txSplits.length > 0) {
-          for (const split of txSplits) {
-            const splitCategoryId = split.categoryId || txn.categoryId!;
-            const splitAmount = Math.abs(split.amount);
-            const current = categorySpending.get(splitCategoryId) || 0;
-            categorySpending.set(splitCategoryId, current + splitAmount);
-          }
-        } else {
-          const categoryId = txn.categoryId!;
-          const current = categorySpending.get(categoryId) || 0;
-          categorySpending.set(categoryId, current + netAmount);
+      const computeTopCategories = async (periodTransactions: Transaction[]) => {
+        const expenseTransactions = periodTransactions.filter((txn: Transaction) => txn.amount < 0 && txn.categoryId);
+        const expenseIds = expenseTransactions.map((txn: Transaction) => txn.id);
+        const splitsByParent = new Map<string, TransactionSplit[]>();
+        if (expenseIds.length > 0) {
+          try {
+            const allSplits = await window.api.splits.getByTransactionIds(expenseIds);
+            for (const split of allSplits) {
+              const existing = splitsByParent.get(split.parentTransactionId) || [];
+              existing.push(split);
+              splitsByParent.set(split.parentTransactionId, existing);
+            }
+          } catch { /* splits not available */ }
         }
-      });
 
-      const topCategories = Array.from(categorySpending.entries())
-        .map(([categoryId, amount]) => ({
-          category: categoriesData.find((c: Category) => c.id === categoryId)!,
-          amount,
-        }))
-        .filter((item) => item.category)
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 5);
+        const categorySpending = new Map<string, number>();
+        expenseTransactions.forEach((txn: Transaction) => {
+          const reimbursed = expenseReimbursements.get(txn.id) || 0;
+          const netAmount = Math.abs(txn.amount) - reimbursed;
+          if (netAmount <= 0) return;
+
+          const txSplits = splitsByParent.get(txn.id);
+          if (txSplits && txSplits.length > 0) {
+            for (const split of txSplits) {
+              const splitCategoryId = split.categoryId || txn.categoryId!;
+              const splitAmount = Math.abs(split.amount);
+              const current = categorySpending.get(splitCategoryId) || 0;
+              categorySpending.set(splitCategoryId, current + splitAmount);
+            }
+          } else {
+            const categoryId = txn.categoryId!;
+            const current = categorySpending.get(categoryId) || 0;
+            categorySpending.set(categoryId, current + netAmount);
+          }
+        });
+
+        const top = Array.from(categorySpending.entries())
+          .map(([categoryId, amount]) => ({
+            category: categoriesData.find((c: Category) => c.id === categoryId)!,
+            amount,
+          }))
+          .filter((item) => item.category)
+          .sort((a, b) => b.amount - a.amount)
+          .slice(0, 5);
+        return { top, categorySpending };
+      };
+
+      const monthLabel = (d: Date) => d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const thisMonth = await computeTopCategories(analyticsTransactions);
+      const categorySpending = thisMonth.categorySpending; // budget progress uses this month only
+      let topCategories = thisMonth.top;
+      let topCategoriesPeriod = monthLabel(firstDayOfMonth);
+      let topCategoriesIsFallback = false;
+
+      // Early in the month there may be nothing yet; show last month instead of an empty widget
+      if (topCategories.length === 0) {
+        const firstDayOfLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const lastMonthTransactions = transactionsData.filter((txn: Transaction) => {
+          const txnDate = new Date(txn.date);
+          return txnDate >= firstDayOfLastMonth && txnDate < firstDayOfMonth
+            && visibleAccountIds.has(txn.accountId) && !txn.isInternalTransfer && !txn.isHidden;
+        });
+        const lastMonthTop = (await computeTopCategories(lastMonthTransactions)).top;
+        if (lastMonthTop.length > 0) {
+          topCategories = lastMonthTop;
+          topCategoriesPeriod = monthLabel(firstDayOfLastMonth);
+          topCategoriesIsFallback = true;
+        }
+      }
 
       setStats({
         totalBalance,
@@ -354,6 +386,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         recentTransactions,
         accounts: visibleAccounts,
         topCategories,
+        topCategoriesPeriod,
+        topCategoriesIsFallback,
       });
 
       // Fetch forecast warnings
@@ -570,14 +604,32 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const renderTopCategories = () => (
     <div data-testid="top-categories" style={{ overflow: 'auto', height: '100%' }}>
       {stats.topCategories.length === 0 ? (
-        <EmptyState
-          icon="📊"
-          title="No spending data yet"
-          description="Import transactions to see your spending breakdown by category."
-          action={{ label: 'Go to Import', onClick: () => onNavigate('import') }}
-        />
+        stats.recentTransactions.length > 0 ? (
+          <EmptyState
+            icon="📊"
+            title="No categorized spending yet"
+            description="Nothing categorized has been spent this month or last month."
+            action={{ label: 'Review transactions', onClick: () => onNavigate('review-queue') }}
+          />
+        ) : (
+          <EmptyState
+            icon="📊"
+            title="No spending data yet"
+            description="Import transactions to see your spending breakdown by category."
+            action={{ label: 'Go to Import', onClick: () => onNavigate('import') }}
+          />
+        )
       ) : (
-        stats.topCategories.map((item, index) => (
+        <>
+        <div
+          data-testid="top-categories-period"
+          style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginBottom: 'var(--space-2)' }}
+        >
+          {stats.topCategoriesIsFallback
+            ? `${stats.topCategoriesPeriod} · nothing spent yet this month`
+            : stats.topCategoriesPeriod}
+        </div>
+        {stats.topCategories.map((item, index) => (
           <div
             key={item.category.id}
             style={{
@@ -601,7 +653,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               {formatCurrency(item.amount)}
             </div>
           </div>
-        ))
+        ))}
+        </>
       )}
     </div>
   );
