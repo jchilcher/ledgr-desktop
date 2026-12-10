@@ -2,6 +2,40 @@
 
 All notable changes to Ledgr will be documented in this file.
 
+## [1.0.8] - 2026-12-09
+
+### Added
+
+- **Grow page** — A new page for building wealth, not just staying out of debt. It works from your own numbers, and none of it is financial or tax advice.
+  - **Where your next dollar goes:** a step-by-step order (starter fund, employer match, expensive debt, emergency fund, ESPP, HSA, retirement, cheap debt), each marked done, next, or "tell us".
+  - **Idle cash:** checking money not needed before payday.
+  - **Path to financial freedom:** your freedom number, saving rate and years to get there, plus what saving more each month would change.
+  - **Pay and taxes:** take-home by year (paychecks, bonuses, RSUs, ESPP).
+  - **Mortgage:** payoff date, what extra principal saves, and a refinance break-even.
+- **W-4 tune-up** — If you get a refund every year, Grow works out what to enter on a new W-4 (Step 3, or Step 4(c) if you'd owe) so the money comes in your paychecks instead. It shows how much each paycheck grows and keeps a buffer you choose. It starts from your past refunds, and you can change the amount.
+- **Eat-out swaps** — Your most expensive places to eat out, with visits a month, cost per visit, this month's spending and pace, and a home version of each (by type: coffee, burritos and bowls, pizza, burgers, subs, brunch, chicken, Asian, delivery). It shows what swapping some visits would save; you choose the share of visits and what a home version costs.
+- **FSA or HSA** — Compare two health plans' full yearly cost (premiums, medical bills, employer HSA deposit and tax savings) in an expected year and a bad year, and see the medical spending where the two cost the same. Expected costs start from your healthcare spending, and you can untick places HSA/FSA money can't pay for. Tax rates, state rules, coverage and the yearly IRS limits (2027 included) are all settings.
+- **Ways to get ahead** — Ranked suggestions with a yearly dollar value, an action, and "Not now" for each:
+  - spending compared with similar households (bundled BLS data, computed locally)
+  - category budgets
+  - high-yield savings
+  - your ESPP
+  - bills that went up in price, and insurance and internet worth shopping around
+  - card rewards
+  - uncategorized spending, subscriptions, and your emergency fund
+- **Duplicate repair** — Finds transactions imported twice, backs up your data, then removes the extra copies while keeping links, flags and notes. Imports now compare descriptions ignoring spacing.
+- **Usage-based bills** — Electric, water and similar bills are estimated for each month from their own history (following the seasons). The Recurring page shows how each one is estimated, and plans mark them "est.".
+- **Better recurring detection** — Groups by merchant, ignores copies imported twice, card payments, transfers and everyday store habits, and recognises bills you already track under another name. The Dashboard prompts for bills you pay but don't track.
+- **Stock income** — RSU vests and ESPP purchases are learned from the transfers they arrive as and shown as expected income in forecasts. They replace fixed "bonus" items, and safe-to-spend never counts them until they arrive.
+  - Import an E*TRADE Stock Plan export for exact vests, or **enter grants by hand for any broker** (shares, first vest, how often, share sold for taxes).
+  - ESPP purchases are estimated from your contribution per paycheck, using **your plan's discount and lookback**.
+  - **Add the words your broker's transfers use**, or mark a source as not stock income.
+- **Savings backstop** — When checking runs short but savings covers it, the Dashboard shows how much to move and by when, instead of risk mode.
+
+### Changed
+
+- **Price-increase alerts** skip usage-based bills by category and general words (utilities, electric, water, "City of…") rather than particular companies.
+
 ## [1.0.7] - 2026-12-01
 
 ### Added
