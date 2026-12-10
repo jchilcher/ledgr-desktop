@@ -92,6 +92,8 @@ export function createMockApi() {
       bulkUpdateCategoryByIds: jest.fn().mockResolvedValue(0),
       findTransferPairs: jest.fn().mockResolvedValue([]),
       markAsTransfers: jest.fn().mockResolvedValue(0),
+      findDuplicates: jest.fn().mockResolvedValue({ rowsToRemove: 0, extraSpending: 0, extraIncome: 0, firstDate: null, lastDate: null, byMonth: {}, examples: [] }),
+      removeDuplicates: jest.fn().mockResolvedValue({ removed: 0, backupPath: '' }),
     },
 
     categories: {
@@ -119,6 +121,31 @@ export function createMockApi() {
       reviewGroups: jest.fn().mockResolvedValue([]),
       autoApply: jest.fn().mockResolvedValue({ updated: 0 }),
       ruleHealth: jest.fn().mockResolvedValue([]),
+    },
+
+    growth: {
+      get: jest.fn().mockResolvedValue(null),
+      setProfile: jest.fn().mockResolvedValue({}),
+      setTools: jest.fn().mockResolvedValue(true),
+    },
+
+    opportunities: {
+      get: jest.fn().mockResolvedValue(null),
+      dismiss: jest.fn().mockResolvedValue(true),
+      setHighYieldRate: jest.fn().mockResolvedValue(true),
+      setHousehold: jest.fn().mockResolvedValue({ size: null, pets: null }),
+    },
+
+    equity: {
+      get: jest.fn().mockResolvedValue(null),
+      retireStandIns: jest.fn().mockResolvedValue({ retired: 0 }),
+      importSchedule: jest.fn().mockResolvedValue({ imported: false }),
+      refreshPrice: jest.fn().mockResolvedValue({ updated: false }),
+      clearSchedule: jest.fn().mockResolvedValue(true),
+      setEsppContribution: jest.fn().mockResolvedValue(true),
+      getSettings: jest.fn().mockResolvedValue({ extraSources: [], excludedSources: [], esppDiscount: 0.15, esppLookback: true }),
+      setSettings: jest.fn().mockResolvedValue({ extraSources: [], excludedSources: [], esppDiscount: 0.15, esppLookback: true }),
+      saveManualSchedule: jest.fn().mockResolvedValue({ saved: true, futureVests: 4 }),
     },
 
     spendingPlan: {
@@ -177,6 +204,7 @@ export function createMockApi() {
       setPriority: jest.fn().mockResolvedValue(null),
       maintain: jest.fn().mockResolvedValue(null),
       getPriorities: jest.fn().mockResolvedValue({}),
+      getEstimates: jest.fn().mockResolvedValue({}),
       getMaintenanceSummary: jest.fn().mockResolvedValue(null),
       displayNames: jest.fn().mockImplementation((d: string[]) => Promise.resolve(d)),
     },
@@ -438,6 +466,7 @@ export function createMockApi() {
     },
 
     recurringDetection: {
+      analyze: jest.fn().mockResolvedValue([]),
       detectPatterns: jest.fn().mockResolvedValue([]),
       getSuggestions: jest.fn().mockResolvedValue([]),
       approveSuggestion: jest.fn().mockResolvedValue(undefined),

@@ -15,6 +15,8 @@ import RecurringItemRules from './components/RecurringItemRules';
 
 import CategoryManager from './components/CategoryManager';
 import RecurringSuggestions from './components/RecurringSuggestions';
+import EquityIncomeCard from './components/EquityIncomeCard';
+import GrowPage from './components/GrowPage';
 import BudgetGoals from './components/BudgetGoals';
 import SpendingAlerts from './components/SpendingAlerts';
 import SavingsGoals from './components/SavingsGoals';
@@ -83,9 +85,9 @@ const BUILT_IN_RELEASE_NOTES: Record<string, string> = {
   `,
 };
 
-type ViewType = 'dashboard' | 'transactions' | 'recurring' | 'budgets' | 'savings' | 'networth' | 'investments' | 'analytics' | 'settings' | 'privacy' | 'lock';
+type ViewType = 'dashboard' | 'transactions' | 'recurring' | 'budgets' | 'savings' | 'grow' | 'networth' | 'investments' | 'analytics' | 'settings' | 'privacy' | 'lock';
 
-const validViews: ViewType[] = ['dashboard', 'transactions', 'recurring', 'budgets', 'savings', 'networth', 'investments', 'analytics', 'settings', 'privacy', 'lock'];
+const validViews: ViewType[] = ['dashboard', 'transactions', 'recurring', 'budgets', 'savings', 'grow', 'networth', 'investments', 'analytics', 'settings', 'privacy', 'lock'];
 
 const legacyViewMap: Record<string, ViewType> = {
   reports: 'analytics',
@@ -1024,10 +1026,12 @@ const AppContent: React.FC = () => {
           </div>
           {recurringTab === 'items' && (
             <>
-              <RecurringItems />
-              <div style={{ marginTop: '32px' }}>
+              <EquityIncomeCard />
+              {/* Bills found in the history come first: they change forecasts until tracked */}
+              <div style={{ marginBottom: '24px' }}>
                 <RecurringSuggestions />
               </div>
+              <RecurringItems />
             </>
           )}
           {recurringTab === 'calendar' && <BillCalendar />}
@@ -1066,6 +1070,12 @@ const AppContent: React.FC = () => {
           )}
           {investmentTab === 'performance' && <PerformanceDashboard />}
           {investmentTab === 'tax-reports' && <TaxLotReport />}
+        </div>
+      )}
+
+      {activeView === 'grow' && (
+        <div className="section" style={{ marginTop: '20px' }}>
+          <GrowPage onNavigate={(v) => handleNavigate(v)} />
         </div>
       )}
 

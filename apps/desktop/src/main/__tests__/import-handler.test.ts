@@ -95,6 +95,25 @@ describe('Import Handler', () => {
       expect(transactions).toHaveLength(3);
     });
 
+    it('treats a re-import with padded spacing as duplicates, but keeps genuine same-day repeats', async () => {
+      const account = db.createAccount({ name: 'Test Checking', type: 'checking', institution: 'Test Bank', balance: 0, lastSynced: null });
+      fs.writeFileSync(testCsvPath, `Date,Description,Amount
+2025-01-21,APX SUREPAY-S1 250121 XXXXX0000,-150.00
+2025-01-21,BLUE DOOR COFFEE,-6.50`);
+      await importTransactionsFromCSV(db, account.id, testCsvPath);
+
+      // Same statement exported in another format: runs of spaces, and two coffees that day
+      fs.writeFileSync(testCsvPath, `Date,Description,Amount
+2025-01-21,APX              SUREPAY-S1 250121       XXXXX0000,-150.00
+2025-01-21,BLUE DOOR  COFFEE,-6.50
+2025-01-21,BLUE DOOR  COFFEE,-6.50`);
+      const result = await importTransactionsFromCSV(db, account.id, testCsvPath);
+
+      expect(result.duplicates).toBe(2);
+      expect(result.imported).toBe(1); // the second coffee is new
+      expect(db.getTransactionsByAccount(account.id)).toHaveLength(3);
+    });
+
     it('should handle invalid CSV file', async () => {
       const account = db.createAccount({
         name: 'Test Checking',

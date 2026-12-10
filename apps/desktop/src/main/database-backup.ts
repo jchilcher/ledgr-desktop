@@ -13,14 +13,14 @@ import { CURRENT_SCHEMA_VERSION } from '@ledgr/db';
  * @returns Path to the created backup file
  * @throws Error if backup fails (caller must handle to block update)
  */
-export async function backupDatabase(db: BetterSqlite3.Database): Promise<string> {
+export async function backupDatabase(db: BetterSqlite3.Database, label = 'pre-update'): Promise<string> {
   const backupDir = path.join(app.getPath('userData'), 'backups');
 
   // Ensure backup directory exists
   await fsAsync.mkdir(backupDir, { recursive: true });
 
   // Generate timestamped backup filename
-  const backupFileName = `ledgr-pre-update-${Date.now()}.db`;
+  const backupFileName = `ledgr-${label}-${Date.now()}.db`;
   const backupPath = path.join(backupDir, backupFileName);
 
   // Use better-sqlite3's built-in backup API (handles concurrent access and WAL mode)

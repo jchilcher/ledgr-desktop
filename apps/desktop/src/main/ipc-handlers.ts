@@ -82,10 +82,15 @@ import {
   generatePayments,
   matchTransaction,
   findTransferPairs,
+  planDuplicateRepair,
+  merchantNoiseWords,
 } from '@ledgr/core';
 import { priceStorage } from './storage/priceStorage';
 import { importTransactionsFromFile } from './import-handler';
-import { MoneyServices, MaintenanceSummary } from './money-services';
+import { MoneyServices, MaintenanceSummary, ManualGrantSettings } from './money-services';
+import { backupDatabase } from './database-backup';
+import { readXlsx } from './xlsx-reader';
+import { parseEtradeStockPlan, isEtradeStockPlanExport } from './brokerage-parsers/etrade-stock-plan-parser';
 import { ExportHandler, ExportOptions } from './export-handler';
 import { ForecastEngine } from './forecast-engine';
 import { CashFlowEngine } from './cashflow-engine';
@@ -375,6 +380,10 @@ export class IPCHandlers {
       getTransactions: () => this.decryptTransactionsList(db.getTransactions().filter(t => !t.isHidden)),
       getCategories: () => db.getCategories(),
       getRecurringItems: () => decryptEntityList(this.db, 'recurring_item', db.getRecurringItems(), this.currentUserId) as RecurringItem[],
+      // Usage-based bills (electric, water) are estimated per date from their history
+      getRecurringAmountFn: () => this.money.getAmountFn(),
+      // Stock-plan deposits projected from their own history (replacing fixed stand-in items)
+      getForecastExtras: (accountIds, start, end) => this.money.getForecastExtras(accountIds, start, end),
     });
 
     // Budget Suggestion Engine
@@ -465,6 +474,30 @@ export class IPCHandlers {
     }
   }
 
+  /** Recurring payments in the history that aren't tracked yet */
+  private detectRecurring(): RecurringSuggestion[] {
+    const transactions = this.decryptTransactionsList(excludeTransfers(this.db.getTransactions()));
+    const items = decryptEntityList(this.db, 'recurring_item', this.db.getRecurringItems(), this.currentUserId) as RecurringItem[];
+    const tracked = new Set(
+      this.db.getAllRecurringPayments().map(p => p.transactionId).filter((id): id is string => !!id)
+    );
+    return detectRecurringPayments(transactions, items.map(r => r.description), [], 3, 60, {
+      trackedTransactionIds: tracked,
+      noiseWords: merchantNoiseWords(transactions),
+    });
+  }
+
+  private planDuplicates() {
+    const uncategorizedId = this.db.getCategories().find(c => c.name.toLowerCase() === 'uncategorized')?.id;
+    // Encrypted accounts are left out: merging notes would write them unencrypted
+    const encrypted = new Set(this.db.getAccounts().filter(a => a.isEncrypted).map(a => a.id));
+    const transactions = this.db.getTransactions().filter(t => !encrypted.has(t.accountId));
+    return planDuplicateRepair(transactions, {
+      referenced: this.db.getReferencedTransactionIds(),
+      uncategorizedId,
+    });
+  }
+
   private importCategorizer() {
     return (description: string, amount: number) =>
       this.money.categorizeForImport(description, amount, this.db.getCategoryRules());
@@ -473,6 +506,7 @@ export class IPCHandlers {
   /** New transactions: learn from them and match them to expected bills. */
   private afterImport(): void {
     this.money.invalidateLearner();
+    this.money.invalidateEstimates();
     this.generateRecurringPayments();
   }
 
@@ -804,6 +838,38 @@ export class IPCHandlers {
       return this.db.bulkDeleteTransactions(ids);
     });
 
+    // Transactions imported more than once (same statement in two export formats)
+    secureHandle('transactions:findDuplicates', () => {
+      const plan = this.planDuplicates();
+      const accounts = new Map(this.db.getAccounts().map(a => [a.id, a.name]));
+      return {
+        rowsToRemove: plan.summary.rowsToRemove,
+        extraSpending: plan.summary.extraSpending,
+        extraIncome: plan.summary.extraIncome,
+        firstDate: plan.summary.firstDate,
+        lastDate: plan.summary.lastDate,
+        byMonth: plan.summary.byMonth,
+        examples: plan.groups.slice(0, 25).map(g => ({
+          accountName: accounts.get(g.accountId) ?? '',
+          date: g.date,
+          amount: g.amount,
+          description: g.description,
+          copies: g.keepIds.length + g.removeIds.length,
+        })),
+      };
+    });
+
+    secureHandle('transactions:removeDuplicates', async () => {
+      const backupPath = await backupDatabase(this.db.rawDb, 'pre-duplicate-cleanup');
+      const plan = this.planDuplicates();
+      const { removed } = this.db.mergeDuplicateTransactions(plan.merges, plan.keeperUpdates);
+      console.log(`[Duplicates] removed ${removed} duplicate transactions (backup: ${backupPath})`);
+      this.money.invalidateLearner();
+      this.money.invalidateEstimates();
+      this.generateRecurringPayments();
+      return { removed, backupPath };
+    });
+
     secureHandle('transactions:bulkUpdateCategoryByIds', (_event, ids: string[], categoryId: string | null) => {
       const updated = this.db.bulkUpdateCategoryByIds(ids, categoryId, 'manual');
       this.money.invalidateLearner();
@@ -930,6 +996,138 @@ export class IPCHandlers {
 
     secureHandle('recurring:setPriority', (_event, id: string, priority: RecurringItem['priority']) => {
       return this.db.updateRecurringItem(id, { priority: priority ?? null });
+    });
+
+    // ==================== Ways to get ahead ====================
+    secureHandle('opportunities:get', () => {
+      // Equity summary first: it identifies stock deposits as income
+      this.money.getEquitySummary();
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      return this.money.getOpportunities(accounts);
+    });
+
+    secureHandle('opportunities:dismiss', (_event, id: string, days?: number) => {
+      this.money.dismissOpportunity(id, days);
+      return true;
+    });
+
+    secureHandle('opportunities:setHighYieldRate', (_event, rate: number) => {
+      this.money.setHighYieldRate(rate);
+      return true;
+    });
+
+    secureHandle('growth:get', () => {
+      this.money.getEquitySummary();
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      const liabilities = decryptEntityList(this.db, 'manual_liability', this.db.getManualLiabilities(), this.currentUserId) as ManualLiability[];
+      return this.money.getGrowth(accounts, liabilities);
+    });
+
+    secureHandle('growth:setProfile', (_event, profile: Record<string, unknown>) => {
+      return this.money.setGrowthProfile(profile);
+    });
+
+    secureHandle('growth:setTools', (_event, tools: Parameters<MoneyServices['setGrowthTools']>[0]) => {
+      this.money.setGrowthTools(tools ?? {});
+      return true;
+    });
+
+    secureHandle('household:set', (_event, h: { size?: number | null; pets?: number | null }) => {
+      this.money.setHousehold(h);
+      return this.money.getHousehold();
+    });
+
+    secureHandle('equity:get', () => {
+      return this.money.getEquityView();
+    });
+
+    secureHandle('equity:retireStandIns', () => {
+      return this.money.retireEquityStandIns();
+    });
+
+    // E*TRADE Stock Plan "By Benefit Type" expanded export (.xlsx): exact RSU vests
+    secureHandle('equity:importSchedule', async () => {
+      const pick = await dialog.showOpenDialog({
+        title: 'Import your E*TRADE vesting schedule',
+        properties: ['openFile'],
+        filters: [{ name: 'E*TRADE Stock Plan export', extensions: ['xlsx'] }],
+      });
+      if (pick.canceled || pick.filePaths.length === 0) return { imported: false };
+      const sheets = readXlsx(fs.readFileSync(pick.filePaths[0]));
+      if (!isEtradeStockPlanExport(sheets)) {
+        return { imported: false, error: 'That file isn’t an E*TRADE Stock Plan “By Benefit Type” expanded export.' };
+      }
+      const schedule = parseEtradeStockPlan(sheets);
+      const symbol = schedule.grants.find(g => g.unvested > 0)?.symbol;
+      let price = schedule.exportPrice ?? 0;
+      let source: 'export' | 'market' = 'export';
+      if (symbol) {
+        try {
+          const quote = await this.priceService.fetchPrice(symbol); // sends only the ticker
+          if (quote.price > 0) { price = quote.price / 100; source = 'market'; }
+        } catch { /* offline: keep the export's price */ }
+      }
+      if (!price) return { imported: false, error: 'No share price in the export, and the market price couldn’t be fetched.' };
+      const stored = this.money.saveRsuSchedule(schedule, { price, source, asOf: new Date() });
+      return {
+        imported: true,
+        grants: stored.grants.filter(g => g.unvested > 0).length,
+        futureVests: stored.vests.filter(v => !v.paid).length,
+      };
+    });
+
+    secureHandle('equity:refreshPrice', async () => {
+      const s = this.money.getRsuSchedule();
+      if (!s?.symbol) return { updated: false };
+      try {
+        const quote = await this.priceService.fetchPrice(s.symbol); // sends only the ticker
+        if (quote.price <= 0) return { updated: false };
+        this.money.setRsuPrice(quote.price / 100, 'market');
+        return { updated: true, price: quote.price / 100 };
+      } catch {
+        return { updated: false };
+      }
+    });
+
+    secureHandle('equity:setEsppContribution', (_event, centsPerPaycheck: number | null) => {
+      this.money.setEsppContributionPerPaycheck(centsPerPaycheck);
+      return true;
+    });
+
+    secureHandle('equity:getSettings', () => {
+      return this.money.getEquitySettings();
+    });
+
+    secureHandle('equity:setSettings', (_event, p: Parameters<MoneyServices['setEquitySettings']>[0]) => {
+      return this.money.setEquitySettings(p ?? {});
+    });
+
+    // Vesting schedule entered by hand, for brokers without a supported export
+    secureHandle('equity:saveManualSchedule', async (_event, input: { grants: ManualGrantSettings[]; withholdingRate: number | null; price?: number | null }) => {
+      const grants = (input?.grants ?? []).filter(g => g.symbol && g.totalShares > 0);
+      if (!grants.length) return { saved: false, error: 'Enter at least one grant with a symbol and share count.' };
+      const symbol = grants[0].symbol.toUpperCase();
+      let price = input.price && input.price > 0 ? input.price : 0;
+      let source: 'export' | 'market' = 'export';
+      if (!price) {
+        try {
+          const quote = await this.priceService.fetchPrice(symbol); // sends only the ticker
+          if (quote.price > 0) { price = quote.price / 100; source = 'market'; }
+        } catch { /* offline */ }
+      }
+      if (!price) return { saved: false, error: `Couldn’t fetch a price for ${symbol}. Enter the share price and save again.` };
+      const rate = input.withholdingRate != null && input.withholdingRate >= 0 && input.withholdingRate < 1 ? input.withholdingRate : null;
+      const stored = this.money.saveManualRsuSchedule(grants, rate, { price, source, asOf: new Date() });
+      return { saved: true, futureVests: stored.vests.filter(v => !v.paid).length };
+    });
+
+    secureHandle('equity:clearSchedule', () => {
+      this.money.clearRsuSchedule();
+      return true;
+    });
+
+    secureHandle('recurring:getEstimates', () => {
+      return this.money.getBillEstimates();
     });
 
     secureHandle('recurring:getPriorities', () => {
@@ -2649,23 +2847,15 @@ export class IPCHandlers {
 
     // Recurring Detection handlers
     secureHandle('recurringDetection:analyze', () => {
-      const transactions = excludeTransfers(this.db.getTransactions());
-      // Use unified recurring items for detection
-      const recurringItems = this.db.getRecurringItems();
-      const existingDescriptions = recurringItems.map(r => r.description);
-
-      return detectRecurringPayments(
-        transactions,
-        existingDescriptions,
-        [] // No separate bills anymore
-      );
+      return this.detectRecurring();
     });
 
     // New unified approve handler
     secureHandle('recurringDetection:approve', async (_event, suggestion: RecurringSuggestion, enableReminders: boolean, itemType?: string) => {
       const resolvedItemType = (itemType as 'bill' | 'subscription' | 'cashflow') || (enableReminders ? 'bill' : 'cashflow');
       const item = this.db.createRecurringItem({
-        description: suggestion.description,
+        // Readable name; it still matches the bank's descriptions for payment tracking
+        description: suggestion.displayName || suggestion.description,
         amount: suggestion.type === 'income' ? Math.abs(suggestion.averageAmount) : -Math.abs(suggestion.averageAmount),
         frequency: toUnifiedFrequency(suggestion.frequency),
         startDate: suggestion.lastOccurrence,
@@ -2682,6 +2872,8 @@ export class IPCHandlers {
         isActive: true,
       });
 
+      this.money.invalidateEstimates();
+      this.generateRecurringPayments();
       return { success: true, item };
     });
 
@@ -4666,6 +4858,8 @@ export class IPCHandlers {
     ipcMain.removeHandler('transactions:delete');
     ipcMain.removeHandler('transactions:search');
     ipcMain.removeHandler('transactions:findTransferPairs');
+    ipcMain.removeHandler('transactions:findDuplicates');
+    ipcMain.removeHandler('transactions:removeDuplicates');
     ipcMain.removeHandler('transactions:markAsTransfers');
 
     ipcMain.removeHandler('categories:getAll');
@@ -4692,6 +4886,23 @@ export class IPCHandlers {
     ipcMain.removeHandler('recurring:setPriority');
     ipcMain.removeHandler('recurring:maintain');
     ipcMain.removeHandler('recurring:getPriorities');
+    ipcMain.removeHandler('recurring:getEstimates');
+    ipcMain.removeHandler('equity:get');
+    ipcMain.removeHandler('opportunities:get');
+    ipcMain.removeHandler('opportunities:dismiss');
+    ipcMain.removeHandler('opportunities:setHighYieldRate');
+    ipcMain.removeHandler('household:set');
+    ipcMain.removeHandler('growth:get');
+    ipcMain.removeHandler('growth:setProfile');
+    ipcMain.removeHandler('equity:retireStandIns');
+    ipcMain.removeHandler('equity:importSchedule');
+    ipcMain.removeHandler('equity:refreshPrice');
+    ipcMain.removeHandler('equity:clearSchedule');
+    ipcMain.removeHandler('equity:setEsppContribution');
+    ipcMain.removeHandler('equity:getSettings');
+    ipcMain.removeHandler('equity:setSettings');
+    ipcMain.removeHandler('equity:saveManualSchedule');
+    ipcMain.removeHandler('growth:setTools');
     ipcMain.removeHandler('recurring:getMaintenanceSummary');
     ipcMain.removeHandler('recurring:displayNames');
     ipcMain.removeHandler('accounts:freshness');

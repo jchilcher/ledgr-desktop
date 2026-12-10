@@ -10,7 +10,7 @@ import {
   type TransactionColumnMapping,
 } from '@ledgr/core';
 import { CategorizationEngine } from './categorization-engine';
-import { matchTransaction, type RecurringMatchingDependencies } from '@ledgr/core';
+import { matchTransaction, normalizeDescriptionForDuplicates, type RecurringMatchingDependencies } from '@ledgr/core';
 import type {
   TransactionImportPreviewRow,
   TransactionImportPreviewResult,
@@ -161,7 +161,11 @@ export function generateTransactionImportPreview(
 }
 
 /**
- * Detect duplicates by matching (date, description, amount)
+ * Detect duplicates by matching (date, description, amount). Descriptions are
+ * compared with spacing and case ignored: banks export the same line padded in
+ * one format and collapsed in another. Each existing row matches only one
+ * incoming row, so two identical purchases on one day aren't both skipped
+ * when only one was imported before.
  */
 function detectDuplicates(
   parsed: Array<{ date: Date; description: string; amount: number; category?: string; balance?: number }>,
@@ -169,11 +173,12 @@ function detectDuplicates(
 ): TransactionImportPreviewRow[] {
   // Create a Set of existing transaction keys for fast lookup
   // Note: Amounts are stored in cents in the database
-  const existingKeys = new Map<string, string>();
+  const existingKeys = new Map<string, string[]>();
   for (const tx of existingTransactions) {
     const dateStr = normalizeDate(tx.date);
-    const key = `${dateStr}|${tx.description.toLowerCase().trim()}|${tx.amount}`;
-    existingKeys.set(key, tx.id);
+    const key = `${dateStr}|${normalizeDescriptionForDuplicates(tx.description)}|${tx.amount}`;
+    const ids = existingKeys.get(key);
+    if (ids) ids.push(tx.id); else existingKeys.set(key, [tx.id]);
   }
 
   return parsed.map((tx, index) => {
@@ -223,10 +228,10 @@ function detectDuplicates(
     // Convert to cents only for duplicate key comparison (DB stores cents)
     const amountInCents = Math.round(tx.amount * 100);
     const dateStr = normalizeDate(tx.date);
-    const key = `${dateStr}|${tx.description.toLowerCase().trim()}|${amountInCents}`;
+    const key = `${dateStr}|${normalizeDescriptionForDuplicates(tx.description)}|${amountInCents}`;
 
-    // Check for duplicate
-    const existingId = existingKeys.get(key);
+    // Check for duplicate (each existing row is used up by one incoming row)
+    const existingId = existingKeys.get(key)?.shift();
     if (existingId) {
       return {
         date: tx.date,

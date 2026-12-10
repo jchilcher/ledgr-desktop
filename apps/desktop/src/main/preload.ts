@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('transactions:findTransferPairs', options),
     markAsTransfers: (ids: string[]) =>
       ipcRenderer.invoke('transactions:markAsTransfers', ids),
+    findDuplicates: () => ipcRenderer.invoke('transactions:findDuplicates'),
+    removeDuplicates: () => ipcRenderer.invoke('transactions:removeDuplicates'),
   },
 
   // Category API
@@ -292,6 +294,7 @@ contextBridge.exposeInMainWorld('api', {
     setPriority: (id: string, priority: string | null) => ipcRenderer.invoke('recurring:setPriority', id, priority),
     maintain: () => ipcRenderer.invoke('recurring:maintain'),
     getPriorities: () => ipcRenderer.invoke('recurring:getPriorities'),
+    getEstimates: () => ipcRenderer.invoke('recurring:getEstimates'),
     getMaintenanceSummary: () => ipcRenderer.invoke('recurring:getMaintenanceSummary'),
     displayNames: (descriptions: string[]) => ipcRenderer.invoke('recurring:displayNames', descriptions),
     getActive: () => ipcRenderer.invoke('recurring:getActive'),
@@ -1293,6 +1296,34 @@ contextBridge.exposeInMainWorld('api', {
     get: (options?: { lookbackDays?: number }) => ipcRenderer.invoke('spendingPlan:get', options),
     setSettings: (settings: { accountIds?: string[]; cushion?: number }) =>
       ipcRenderer.invoke('spendingPlan:setSettings', settings),
+  },
+
+  // ==================== Ways to get ahead ====================
+  opportunities: {
+    get: () => ipcRenderer.invoke('opportunities:get'),
+    dismiss: (id: string, days?: number) => ipcRenderer.invoke('opportunities:dismiss', id, days),
+    setHighYieldRate: (rate: number) => ipcRenderer.invoke('opportunities:setHighYieldRate', rate),
+    setHousehold: (h: { size?: number | null; pets?: number | null }) => ipcRenderer.invoke('household:set', h),
+  },
+
+  // ==================== Grow: next dollar, freedom, pay & taxes, mortgage ====================
+  growth: {
+    get: () => ipcRenderer.invoke('growth:get'),
+    setProfile: (profile: Record<string, unknown>) => ipcRenderer.invoke('growth:setProfile', profile),
+    setTools: (tools: Record<string, unknown>) => ipcRenderer.invoke('growth:setTools', tools),
+  },
+
+  // ==================== Stock-plan income ====================
+  equity: {
+    get: () => ipcRenderer.invoke('equity:get'),
+    retireStandIns: () => ipcRenderer.invoke('equity:retireStandIns'),
+    importSchedule: () => ipcRenderer.invoke('equity:importSchedule'),
+    refreshPrice: () => ipcRenderer.invoke('equity:refreshPrice'),
+    clearSchedule: () => ipcRenderer.invoke('equity:clearSchedule'),
+    setEsppContribution: (centsPerPaycheck: number | null) => ipcRenderer.invoke('equity:setEsppContribution', centsPerPaycheck),
+    getSettings: () => ipcRenderer.invoke('equity:getSettings'),
+    setSettings: (p: Record<string, unknown>) => ipcRenderer.invoke('equity:setSettings', p),
+    saveManualSchedule: (input: Record<string, unknown>) => ipcRenderer.invoke('equity:saveManualSchedule', input),
   },
 
   // ==================== Smart categorisation ====================

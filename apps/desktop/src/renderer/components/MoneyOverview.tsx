@@ -64,6 +64,10 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
   const stale = freshness.filter(f => f.stale && ids.has(f.accountId));
   const plan = spendingPlan?.plan;
   const risk = spendingPlan?.risk;
+  // Checking may run short, but savings can cover it: not an emergency
+  const backup = spendingPlan?.savingsBackup ?? null;
+  const coveredBySavings = !!plan && plan.status !== 'healthy' && !!backup?.covers;
+  const statusColor = plan ? (coveredBySavings ? STATUS_COLOR.tight : STATUS_COLOR[plan.status]) : undefined;
   const spendable = plan ? plan.breakdown.startingBalance : accounts.filter(a => a.type === 'checking').reduce((s, a) => s + a.balance, 0);
 
   let paceText = '';
@@ -140,14 +144,14 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
           onClick={onOpenPlan}
           data-testid="money-safe"
           disabled={!plan}
-          style={{ textAlign: 'left', cursor: plan ? 'pointer' : 'default', margin: 0, borderColor: plan ? STATUS_COLOR[plan.status] : undefined }}
+          style={{ textAlign: 'left', cursor: plan ? 'pointer' : 'default', margin: 0, borderColor: statusColor }}
         >
           <div className="card-title">
             Safe to spend{plan?.nextPayday ? ` until ${new Date(plan.nextPayday.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}` : ''}
           </div>
           {plan ? (
             <>
-              <div className="card-value" style={{ color: STATUS_COLOR[plan.status] }} data-testid="safe-to-spend-amount">
+              <div className="card-value" style={{ color: statusColor }} data-testid="safe-to-spend-amount">
                 {plan.safeToSpend < 0 ? `-${money(-plan.safeToSpend)}` : money(plan.safeToSpend)}
               </div>
               <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
@@ -163,7 +167,27 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
         </button>
       </div>
 
-      {plan && plan.status === 'shortfall' && risk && (
+      {coveredBySavings && backup && plan && (
+        <div
+          data-testid="savings-backup-panel"
+          style={{
+            marginTop: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)',
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)',
+          }}
+        >
+          <span>
+            {plan.status === 'shortfall' ? 'Checking runs short' : 'Checking is tight'}
+            {backup.moveBy ? ` by ${shortDate(backup.moveBy)}` : ' before payday'}, but your{' '}
+            {backup.accountNames.join(' + ')} ({money(backup.available)}) covers it.{' '}
+            <strong>Move about {money(backup.needed)} to checking{backup.moveBy ? ` before ${shortDate(backup.moveBy)}` : ''}</strong>{' '}
+            to pay your bills and keep your usual spending.
+          </span>
+          <button className="btn btn-secondary btn-sm" onClick={onOpenPlan}>See the plan</button>
+        </div>
+      )}
+
+      {!coveredBySavings && plan && plan.status === 'shortfall' && risk && (
         <div
           data-testid="risk-panel"
           style={{
@@ -191,7 +215,7 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
         </div>
       )}
 
-      {plan && plan.status === 'tight' && (
+      {!coveredBySavings && plan && plan.status === 'tight' && (
         <div
           data-testid="tight-panel"
           style={{

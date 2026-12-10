@@ -36,7 +36,10 @@ function FlowRows({ flows, empty }: { flows: PlanFlow[]; empty: string }) {
             <span className="muted"> · {day(f.date)}</span>
             {f.priority && <span className={`priority-chip priority-${f.priority}`}>{PRIORITY_LABELS[f.priority]}</span>}
           </span>
-          <span>{signed(f.amount)}</span>
+          <span title={f.estimated ? 'Estimated from your past bills; this bill varies' : undefined}>
+            {f.estimated && <span className="muted" style={{ fontSize: 12 }}>est. </span>}
+            {signed(f.amount)}
+          </span>
         </div>
       ))}
     </>
@@ -116,6 +119,14 @@ export default function SpendingPlanModal({ result, accounts, onClose, onChanged
           <button className="modal-close" onClick={onClose} aria-label="Close">&times;</button>
         </div>
         <p style={{ marginTop: 0 }}>{plan.headline}</p>
+        {result.savingsBackup && result.savingsBackup.covers && (
+          <p data-testid="plan-savings-backup" style={{ marginTop: 0, padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--color-warning-bg)' }}>
+            Your {result.savingsBackup.accountNames.join(' + ')} ({money(result.savingsBackup.available)}) covers this.
+            Move about {money(result.savingsBackup.needed)} to checking
+            {result.savingsBackup.moveBy ? ` before ${day(result.savingsBackup.moveBy)}` : ''}, or count savings as
+            spendable in Settings below.
+          </p>
+        )}
         <p className="muted" style={{ marginTop: 0, fontSize: 13 }}>
           This is money for everything that isn&apos;t a scheduled bill (groceries, gas, eating out, fun)
           {plan.nextPayday ? ` from now until your ${day(plan.nextPayday.date)} paycheck` : ' over the next 30 days'}.
@@ -176,6 +187,17 @@ export default function SpendingPlanModal({ result, accounts, onClose, onChanged
               <span>Lowest your balance gets ({day(b.lowPointDate)})</span><span>{money(b.lowPointBalance)}</span>
             </div>
             <div className="plan-row"><span>Cushion you always keep</span><span>{signed(-b.cushion)}</span></div>
+            {(result.expectedEquity?.length ?? 0) > 0 && (
+              <div data-testid="plan-equity">
+                <div className="plan-subhead">Expected stock deposits (not counted until they arrive)</div>
+                {result.expectedEquity.map(e => (
+                  <div className="plan-row muted" key={new Date(e.date).toISOString()}>
+                    <span>around {day(e.date)}</span>
+                    <span>about {money(e.expected)} ({money(e.low)}–{money(e.high)})</span>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="plan-row plan-total">
               <span>Safe to spend</span><span>{plan.safeToSpend < 0 ? `− ${money(-plan.safeToSpend)}` : money(plan.safeToSpend)}</span>
             </div>

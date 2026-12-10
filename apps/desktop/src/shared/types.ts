@@ -548,6 +548,15 @@ export interface RecurringSuggestion {
   suggestReminders: boolean; // true = suggest enabling reminders (was bill mode)
   type: 'income' | 'expense'; // Whether this is recurring income or expense
   status: 'pending' | 'approved' | 'dismissed';
+  /** Readable merchant name, e.g. "Apx Surepay" */
+  displayName?: string;
+  /** Usage-based bill whose amount varies (electric, water) */
+  isVariable?: boolean;
+  /** Lowest / highest bill over the last year (positive cents) */
+  typicalLow?: number;
+  typicalHigh?: number;
+  /** How the amount is estimated */
+  amountExplanation?: string;
 }
 
 // ==================== Phase 7: Prediction & Reporting ====================
