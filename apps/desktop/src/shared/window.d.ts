@@ -9,6 +9,7 @@ import type {
   DuplicateReport,
   BillEstimateView,
   EquityView,
+  OpportunitiesView,
 } from './money-types';
 import {
   BillPriority,
@@ -1943,6 +1944,17 @@ export interface API {
   spendingPlan: {
     get: (options?: { lookbackDays?: number }) => Promise<SpendingPlanResult>;
     setSettings: (settings: Partial<SpendingPlanSettings>) => Promise<SpendingPlanSettings>;
+  };
+
+  // ==================== Ways to get ahead ====================
+  opportunities: {
+    /** Ranked suggestions and the comparison with similar households (all computed locally) */
+    get: () => Promise<OpportunitiesView>;
+    /** Hide a suggestion for a while (default 90 days) */
+    dismiss: (id: string, days?: number) => Promise<boolean>;
+    /** Assumed high-yield savings rate, e.g. 0.04 */
+    setHighYieldRate: (rate: number) => Promise<boolean>;
+    setHousehold: (h: { size?: number | null; pets?: number | null }) => Promise<{ size: number | null; pets: number | null }>;
   };
 
   // ==================== Stock-plan income ====================

@@ -4,6 +4,7 @@ import SpendingPlanModal from '../../components/SpendingPlanModal';
 import MerchantReview from '../../components/MerchantReview';
 import DuplicateReviewModal from '../../components/DuplicateReviewModal';
 import EquityIncomeCard from '../../components/EquityIncomeCard';
+import OpportunitiesPanel from '../../components/OpportunitiesPanel';
 import RecurringItems from '../../components/RecurringItems';
 import { renderWithProviders } from '../helpers/render-helpers';
 import { setupWindowApi, cleanupWindowApi } from '../helpers/render-helpers';
@@ -337,5 +338,58 @@ describe('EquityIncomeCard ESPP', () => {
     fireEvent.change(screen.getByLabelText('ESPP contribution per paycheck'), { target: { value: '705' } });
     fireEvent.click(screen.getByTestId('espp-save'));
     await waitFor(() => expect(api.equity.setEsppContribution).toHaveBeenCalledWith(70500));
+  });
+});
+
+describe('OpportunitiesPanel', () => {
+  let api: ReturnType<typeof setupWindowApi>;
+  beforeEach(() => { api = setupWindowApi(); });
+  afterEach(() => { cleanupWindowApi(); jest.clearAllMocks(); });
+
+  const view = {
+    household: { size: 3, pets: 4 }, months: 6, windowStart: new Date(2026, 5, 1), windowEnd: new Date(2026, 11, 1),
+    monthlyIncome: 828400, monthlySpending: 819900,
+    comparison: [{ key: 'foodAway', label: 'Eating out', yours: 174900, typical: 39167, categories: [{ categoryId: 'd', name: 'Dining Out', monthly: 174900 }] }],
+    opportunities: [
+      { id: 'category-foodAway', title: 'Eating out: $1,500 a month vs about $392 for 3-person households', detail: 'A budget of $1,150 a month...', annualImpact: 719300, action: { type: 'budget', categoryId: 'd', categoryName: 'Dining Out', monthly: 115000 } },
+      { id: 'uncategorized', title: "$690 a month isn't categorized", detail: 'Review it', annualImpact: null, action: { type: 'review' } },
+    ],
+    highYieldRate: 0.04,
+    benchmark: { year: 2025, source: 'BLS CE 2025', url: 'https://www.bls.gov', typicalIncome: 13904400 },
+  };
+
+  it('ranks suggestions with their yearly value and acts on them', async () => {
+    api.opportunities.get.mockResolvedValue(view);
+    const onNavigate = jest.fn();
+    render(<OpportunitiesPanel onNavigate={onNavigate} />);
+    const items = await screen.findAllByTestId('opportunity');
+    expect(items[0]).toHaveTextContent('+$7,193/yr');
+    expect(screen.getByTestId('opportunities-panel')).toHaveTextContent('worth up to about $7,193 a year');
+    fireEvent.click(screen.getByText('Set a budget'));
+    expect(onNavigate).toHaveBeenCalledWith('budgets');
+    fireEvent.click(screen.getByLabelText("Hide: $690 a month isn't categorized"));
+    await waitFor(() => expect(api.opportunities.dismiss).toHaveBeenCalledWith('uncategorized'));
+    expect(screen.getAllByTestId('opportunity')).toHaveLength(1);
+  });
+
+  it('shows how you compare with similar households, noting the pets', async () => {
+    api.opportunities.get.mockResolvedValue(view);
+    render(<OpportunitiesPanel onNavigate={jest.fn()} />);
+    fireEvent.click(await screen.findByTestId('compare-toggle'));
+    const table = screen.getByTestId('household-comparison');
+    expect(table).toHaveTextContent('Eating out');
+    expect(table).toHaveTextContent('+$1,357');
+    expect(table).toHaveTextContent('You have 4 pets');
+    expect(table).toHaveTextContent('$139,044');
+  });
+
+  it('asks for the household size when it is not set', async () => {
+    api.opportunities.get.mockResolvedValueOnce({ ...view, household: { size: null, pets: null }, comparison: [] })
+      .mockResolvedValueOnce(view);
+    render(<OpportunitiesPanel onNavigate={jest.fn()} />);
+    fireEvent.change(await screen.findByLabelText('People in household'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Pets'), { target: { value: '4' } });
+    fireEvent.click(screen.getByTestId('household-save'));
+    await waitFor(() => expect(api.opportunities.setHousehold).toHaveBeenCalledWith({ size: 3, pets: 4 }));
   });
 });

@@ -23,7 +23,13 @@ import {
   splitEsppDeposits,
   projectEsppPurchases,
   findPaycheckItem,
+  compareToHouseholds,
+  findOpportunities,
+  BLS_CE_2025,
+  householdSizeKey,
   type EsppProjection,
+  type Opportunity,
+  type HouseholdComparison,
   projectRsuDeposits,
   backtestRsu,
   withholdingFractions,
@@ -140,6 +146,19 @@ export interface StoredRsuSchedule extends RsuSchedule {
   price: number;
   priceSource: 'export' | 'market';
   priceAsOf: Date;
+}
+
+export interface OpportunitiesResult {
+  household: { size: number | null; pets: number | null };
+  months: number;
+  windowStart: Date;
+  windowEnd: Date;
+  monthlyIncome: number;
+  monthlySpending: number;
+  comparison: HouseholdComparison[];
+  opportunities: Opportunity[];
+  highYieldRate: number;
+  benchmark: { year: number; source: string; url: string; typicalIncome: number | null };
 }
 
 export interface AccountFreshness {
@@ -890,6 +909,139 @@ export class MoneyServices {
       owedOnCards: accounts.filter(a => a.type === 'credit').reduce((s, a) => s + Math.min(0, a.balance), 0),
       everydaySpendingPerDay: everyday,
       bills,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Ways to get ahead (opportunities + comparison with similar households)
+  // ---------------------------------------------------------------------------
+
+  getHousehold(): { size: number | null; pets: number | null } {
+    const size = Number(this.db.getSetting('household.size', ''));
+    const pets = Number(this.db.getSetting('household.pets', ''));
+    return { size: Number.isFinite(size) && size > 0 ? size : null, pets: Number.isFinite(pets) && pets >= 0 && this.db.getSetting('household.pets', '') !== '' ? pets : null };
+  }
+
+  setHousehold(h: { size?: number | null; pets?: number | null }): void {
+    if (h.size !== undefined) this.db.setSetting('household.size', h.size && h.size > 0 ? String(Math.round(h.size)) : '');
+    if (h.pets !== undefined) this.db.setSetting('household.pets', h.pets != null && h.pets >= 0 ? String(Math.round(h.pets)) : '');
+  }
+
+  private getDismissed(): Record<string, number> {
+    try {
+      const v = JSON.parse(this.db.getSetting('opportunities.dismissed', '{}'));
+      return v && typeof v === 'object' ? v : {};
+    } catch {
+      return {};
+    }
+  }
+
+  dismissOpportunity(id: string, days = 90): void {
+    const d = this.getDismissed();
+    d[id] = Date.now() + days * DAY_MS;
+    this.db.setSetting('opportunities.dismissed', JSON.stringify(d));
+  }
+
+  getHighYieldRate(): number {
+    const v = Number(this.db.getSetting('opportunities.highYieldRate', '0.04'));
+    return Number.isFinite(v) && v > 0 && v < 0.2 ? v : 0.04;
+  }
+
+  setHighYieldRate(rate: number): void {
+    if (rate > 0 && rate < 0.2) this.db.setSetting('opportunities.highYieldRate', String(rate));
+  }
+
+  getOpportunities(accounts: Array<{ id: string; name: string; type: string; balance: number }>): OpportunitiesResult {
+    const now = new Date();
+    const months = 6;
+    const windowEnd = new Date(now.getFullYear(), now.getMonth(), 1);
+    const windowStart = new Date(now.getFullYear(), now.getMonth() - months, 1);
+    const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
+    const household = this.getHousehold();
+
+    const categories = this.db.getCategories();
+    const catById = new Map(categories.map(c => [c.id, c]));
+    const uncategorizedId = this.uncategorizedId(categories);
+    // Money moved rather than spent
+    const notSpending = (name: string) => /^(transfer|transfers|savings|credit card payment|investments?)$/i.test(name);
+
+    const equity = this.getEquitySummary();
+    const equityIds = new Set((equity?.deposits ?? []).map(d => d.id));
+    const transactions = this.getTransactions();
+
+    const byCategory = new Map<string, number>();
+    let excluded = 0;
+    let uncategorized = 0;
+    let income = 0;
+    for (const t of transactions) {
+      if (t.isHidden || t.isInternalTransfer) continue;
+      const d = new Date(t.date);
+      if (d < windowStart || d >= windowEnd) continue;
+      const cat = t.categoryId ? catById.get(t.categoryId) : undefined;
+      const isUncat = !cat || cat.id === uncategorizedId;
+      if (t.amount > 0) {
+        if (equityIds.has(t.id) || cat?.type === 'income' || (isUncat && !/TRANSFER|TRNSFR/i.test(t.description))) income += t.amount;
+        else if (cat && cat.type === 'expense' && !notSpending(cat.name)) {
+          byCategory.set(cat.id, (byCategory.get(cat.id) ?? 0) - t.amount); // refund
+        }
+        continue;
+      }
+      const spent = -t.amount;
+      if (cat && notSpending(cat.name)) { excluded += spent; continue; }
+      if (isUncat) uncategorized += spent;
+      const key = cat?.id ?? '__none';
+      byCategory.set(key, (byCategory.get(key) ?? 0) + spent);
+    }
+    const spendingTotal = [...byCategory.values()].reduce((s, v) => s + Math.max(0, v), 0);
+    const spending = [...byCategory]
+      .filter(([id]) => id !== '__none' && id !== uncategorizedId)
+      .map(([id, total]) => ({ categoryId: id, name: catById.get(id)?.name ?? 'Other', monthly: Math.round(Math.max(0, total) / months) }));
+
+    const comparison: HouseholdComparison[] = household.size ? compareToHouseholds(spending, household.size) : [];
+    const subscriptionsMonthly = spending.filter(c => /subscription/i.test(c.name)).reduce((s, c) => s + c.monthly, 0);
+
+    const savings = accounts
+      .filter(a => a.type === 'savings' && a.balance > 0)
+      .map(a => ({
+        name: a.name,
+        balance: a.balance,
+        interestLast12: transactions
+          .filter(t => t.accountId === a.id && t.amount > 0 && /INTEREST/i.test(t.description) && new Date(t.date) >= yearAgo)
+          .reduce((s, t) => s + t.amount, 0),
+      }));
+
+    const espp = this.espp;
+    const all = findOpportunities({
+      months,
+      monthlyIncome: Math.round(income / months),
+      monthlySpending: Math.round(spendingTotal / months),
+      comparison,
+      householdSize: household.size ?? 0,
+      pets: household.pets,
+      savings,
+      highYieldRate: this.getHighYieldRate(),
+      espp: espp ? { paychecksPerYear: this.paychecksPerYear() } : null,
+      uncategorizedMonthly: Math.round(uncategorized / months),
+      subscriptionsMonthly,
+      excludedMonthly: Math.round(excluded / months),
+    });
+    const dismissed = this.getDismissed();
+    return {
+      household,
+      months,
+      windowStart,
+      windowEnd,
+      monthlyIncome: Math.round(income / months),
+      monthlySpending: Math.round(spendingTotal / months),
+      comparison,
+      opportunities: all.filter(o => !(dismissed[o.id] && dismissed[o.id] > Date.now())),
+      highYieldRate: this.getHighYieldRate(),
+      benchmark: {
+        year: BLS_CE_2025.year,
+        source: BLS_CE_2025.source,
+        url: BLS_CE_2025.url,
+        typicalIncome: household.size ? BLS_CE_2025.incomeBeforeTaxes[householdSizeKey(household.size)] * 100 : null,
+      },
     };
   }
 

@@ -998,6 +998,29 @@ export class IPCHandlers {
       return this.db.updateRecurringItem(id, { priority: priority ?? null });
     });
 
+    // ==================== Ways to get ahead ====================
+    secureHandle('opportunities:get', () => {
+      // Equity summary first: it identifies stock deposits as income
+      this.money.getEquitySummary();
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      return this.money.getOpportunities(accounts);
+    });
+
+    secureHandle('opportunities:dismiss', (_event, id: string, days?: number) => {
+      this.money.dismissOpportunity(id, days);
+      return true;
+    });
+
+    secureHandle('opportunities:setHighYieldRate', (_event, rate: number) => {
+      this.money.setHighYieldRate(rate);
+      return true;
+    });
+
+    secureHandle('household:set', (_event, h: { size?: number | null; pets?: number | null }) => {
+      this.money.setHousehold(h);
+      return this.money.getHousehold();
+    });
+
     secureHandle('equity:get', () => {
       return this.money.getEquityView();
     });
@@ -4822,6 +4845,10 @@ export class IPCHandlers {
     ipcMain.removeHandler('recurring:getPriorities');
     ipcMain.removeHandler('recurring:getEstimates');
     ipcMain.removeHandler('equity:get');
+    ipcMain.removeHandler('opportunities:get');
+    ipcMain.removeHandler('opportunities:dismiss');
+    ipcMain.removeHandler('opportunities:setHighYieldRate');
+    ipcMain.removeHandler('household:set');
     ipcMain.removeHandler('equity:retireStandIns');
     ipcMain.removeHandler('equity:importSchedule');
     ipcMain.removeHandler('equity:refreshPrice');

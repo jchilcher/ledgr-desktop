@@ -123,6 +123,13 @@ export function createMockApi() {
       ruleHealth: jest.fn().mockResolvedValue([]),
     },
 
+    opportunities: {
+      get: jest.fn().mockResolvedValue(null),
+      dismiss: jest.fn().mockResolvedValue(true),
+      setHighYieldRate: jest.fn().mockResolvedValue(true),
+      setHousehold: jest.fn().mockResolvedValue({ size: null, pets: null }),
+    },
+
     equity: {
       get: jest.fn().mockResolvedValue(null),
       retireStandIns: jest.fn().mockResolvedValue({ retired: 0 }),

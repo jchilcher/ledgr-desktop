@@ -1298,6 +1298,14 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('spendingPlan:setSettings', settings),
   },
 
+  // ==================== Ways to get ahead ====================
+  opportunities: {
+    get: () => ipcRenderer.invoke('opportunities:get'),
+    dismiss: (id: string, days?: number) => ipcRenderer.invoke('opportunities:dismiss', id, days),
+    setHighYieldRate: (rate: number) => ipcRenderer.invoke('opportunities:setHighYieldRate', rate),
+    setHousehold: (h: { size?: number | null; pets?: number | null }) => ipcRenderer.invoke('household:set', h),
+  },
+
   // ==================== Stock-plan income ====================
   equity: {
     get: () => ipcRenderer.invoke('equity:get'),

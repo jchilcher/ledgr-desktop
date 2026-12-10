@@ -196,6 +196,34 @@ export interface AccountFreshness {
   stale: boolean;
 }
 
+export type OpportunityAction =
+  | { type: 'budget'; categoryId: string; categoryName: string; monthly: number }
+  | { type: 'review' }
+  | { type: 'subscriptions' }
+  | { type: 'plan' }
+  | { type: 'none' };
+
+export interface OpportunitiesView {
+  household: { size: number | null; pets: number | null };
+  months: number;
+  windowStart: Date;
+  windowEnd: Date;
+  /** Averages per month, positive cents */
+  monthlyIncome: number;
+  monthlySpending: number;
+  comparison: Array<{
+    key: string;
+    label: string;
+    yours: number;
+    typical: number;
+    categories: Array<{ categoryId: string; name: string; monthly: number }>;
+  }>;
+  opportunities: Array<{ id: string; title: string; detail: string; annualImpact: number | null; action: OpportunityAction }>;
+  highYieldRate: number;
+  /** typicalIncome: average pre-tax income for households this size (cents) */
+  benchmark: { year: number; source: string; url: string; typicalIncome: number | null };
+}
+
 export interface DuplicateReport {
   rowsToRemove: number;
   /** Positive cents of spending currently counted twice */

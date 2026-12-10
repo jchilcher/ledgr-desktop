@@ -7,6 +7,7 @@ import type { SpendingPlanResult, AccountFreshness, DuplicateReport } from '../.
 import DuplicateReviewModal from './DuplicateReviewModal';
 import EmptyState from './EmptyState';
 import MoneyOverview from './MoneyOverview';
+import OpportunitiesPanel from './OpportunitiesPanel';
 import SpendingPlanModal from './SpendingPlanModal';
 import { useHousehold } from '../contexts/HouseholdContext';
 import { readStoredLookbackDays, readStoredSpendingModel } from '../forecastPreferences';
@@ -1086,6 +1087,8 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
         onOpenPlan={() => setShowPlan(true)}
         onNavigate={onNavigate}
       />
+
+      <OpportunitiesPanel onNavigate={onNavigate} />
 
       {showPlan && spendingPlan && (
         <SpendingPlanModal
