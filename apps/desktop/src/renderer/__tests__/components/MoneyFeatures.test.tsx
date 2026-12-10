@@ -14,22 +14,22 @@ import type { SpendingPlanResult, ReviewGroup } from '../../../shared/money-type
 
 const accounts = [
   { id: 'chk', name: 'Checking', type: 'checking', balance: 154200 },
-  { id: 'sav', name: 'Savings', type: 'savings', balance: 905700 },
+  { id: 'sav', name: 'Savings', type: 'savings', balance: 1000000 },
 ] as Account[];
 
 function planResult(overrides: Partial<SpendingPlanResult['plan']> = {}, risk: SpendingPlanResult['risk'] = null): SpendingPlanResult {
   const today = new Date(2026, 11, 1);
   return {
     plan: {
-      safeToSpend: 107800,
-      perDay: 10800,
+      safeToSpend: 120000,
+      perDay: 12000,
       status: 'healthy',
       headline: '$1,200 to spend until Fri, Dec 11, after bills.',
       today,
       nextPayday: { date: new Date(2026, 11, 11), amount: 250000, description: 'Acme Corp Payroll', recurringItemId: 'pay' },
       daysUntilPayday: 10,
       horizonEnd: new Date(2026, 11, 31),
-      usualSpendingUntilPayday: 49400,
+      usualSpendingUntilPayday: 55000,
       breakdown: {
         accounts: [{ id: 'chk', name: 'Checking', balance: 154200 }],
         startingBalance: 154200,
@@ -39,16 +39,16 @@ function planResult(overrides: Partial<SpendingPlanResult['plan']> = {}, risk: S
         reservedEverydaySpending: 0,
         cushion: 10000,
         lowPointDate: new Date(2026, 11, 2),
-        lowPointBalance: 116800,
+        lowPointBalance: 130000,
       },
       flows: [],
       ...overrides,
     },
     risk,
     settings: { accountIds: [], cushion: 10000 },
-    setAside: 905700,
-    owedOnCards: -400600,
-    everydaySpendingPerDay: 4900,
+    setAside: 1000000,
+    owedOnCards: -400000,
+    everydaySpendingPerDay: 5500,
     expectedEquity: [],
     savingsBackup: null,
     bills: [
@@ -352,7 +352,7 @@ describe('OpportunitiesPanel', () => {
     monthlyIncome: 800000, monthlySpending: 790000,
     comparison: [{ key: 'foodAway', label: 'Eating out', yours: 174900, typical: 39167, categories: [{ categoryId: 'd', name: 'Dining Out', monthly: 174900 }] }],
     opportunities: [
-      { id: 'category-foodAway', title: 'Eating out: $1,500 a month vs about $392 for 3-person households', detail: 'A budget of $1,150 a month...', annualImpact: 719300, action: { type: 'budget', categoryId: 'd', categoryName: 'Dining Out', monthly: 115000 } },
+      { id: 'category-foodAway', title: 'Eating out: $1,500 a month vs about $392 for 3-person households', detail: 'A budget of $1,000 a month...', annualImpact: 719300, action: { type: 'budget', categoryId: 'd', categoryName: 'Dining Out', monthly: 115000 } },
       { id: 'uncategorized', title: "$690 a month isn't categorized", detail: 'Review it', annualImpact: null, action: { type: 'review' } },
     ],
     highYieldRate: 0.04,
