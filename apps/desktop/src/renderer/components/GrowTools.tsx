@@ -85,8 +85,14 @@ export function W4TuneUp({ w4, onSaved }: { w4: W4View; onSaved: () => void }) {
 // Eat-out swaps
 // ---------------------------------------------------------------------------
 
+const TYPE_LABELS: Record<string, string> = {
+  coffee: 'Coffee', mexican: 'Mexican', pizza: 'Pizza', burgers: 'Burgers', subs: 'Sandwiches',
+  breakfast: 'Breakfast', chicken: 'Chicken', asian: 'Asian', delivery: 'Delivery', other: '',
+};
+
 export function EatOutSwapsCard({ eatOut, onSaved }: { eatOut: EatOutView; onSaved: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [showIdeas, setShowIdeas] = useState(false);
   const setShare = async (k: 'swapShare' | 'homeCostShare', v: number) => {
     setBusy(true);
     try {
@@ -115,7 +121,7 @@ export function EatOutSwapsCard({ eatOut, onSaved }: { eatOut: EatOutView; onSav
       <div style={{ overflowX: 'auto' }}>
         <table className="data-table" style={{ width: '100%', fontSize: 13 }}>
           <thead>
-            <tr><th>Place</th><th style={{ textAlign: 'right' }}>Visits / month</th><th style={{ textAlign: 'right' }}>Per visit</th><th style={{ textAlign: 'right' }}>Per month</th><th style={{ textAlign: 'right' }}>This month</th><th style={{ textAlign: 'right' }}>Swap saves</th><th>Make it at home</th></tr>
+            <tr><th>Place</th><th style={{ textAlign: 'right' }}>Visits / month</th><th style={{ textAlign: 'right' }}>Per visit</th><th style={{ textAlign: 'right' }}>Per month</th><th style={{ textAlign: 'right' }}>This month</th><th style={{ textAlign: 'right' }}>Swap saves</th><th>Type</th>{showIdeas && <th>Home cooking</th>}</tr>
           </thead>
           <tbody>
             {eatOut.places.map(p => (
@@ -126,7 +132,8 @@ export function EatOutSwapsCard({ eatOut, onSaved }: { eatOut: EatOutView; onSav
                 <td style={{ textAlign: 'right', fontWeight: 600 }}>{money(p.monthly)}</td>
                 <td style={{ textAlign: 'right' }}>{money(p.thisMonth)}</td>
                 <td style={{ textAlign: 'right' }}>{money(p.savingsPerMonth)}/mo</td>
-                <td className="muted" style={{ fontSize: 12, minWidth: 220 }}>{p.idea ?? 'Pick its two or three dishes you order most and find a copycat recipe.'}</td>
+                <td className="muted">{TYPE_LABELS[p.type] ?? ''}</td>
+                {showIdeas && <td className="muted" style={{ fontSize: 12, minWidth: 200 }}>{p.idea ?? ''}</td>}
               </tr>
             ))}
           </tbody>
@@ -143,6 +150,7 @@ export function EatOutSwapsCard({ eatOut, onSaved }: { eatOut: EatOutView; onSav
             {[0.2, 0.3, 0.4, 0.5].map(v => <option key={v} value={v}>{pct(v)}</option>)}
           </select>{' '}of the restaurant price
         </label>
+        <label><input type="checkbox" checked={showIdeas} onChange={e => setShowIdeas(e.target.checked)} aria-label="Show home cooking ideas" /> Show home cooking ideas</label>
       </div>
       <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
         From transactions in your dining categories. Visits count separate days at each place; locations of the same chain

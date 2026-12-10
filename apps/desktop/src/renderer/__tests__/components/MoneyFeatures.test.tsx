@@ -26,7 +26,7 @@ function planResult(overrides: Partial<SpendingPlanResult['plan']> = {}, risk: S
       status: 'healthy',
       headline: '$1,200 to spend until Fri, Dec 11, after bills.',
       today,
-      nextPayday: { date: new Date(2026, 11, 11), amount: 225600, description: 'ACME CORP Payroll', recurringItemId: 'pay' },
+      nextPayday: { date: new Date(2026, 11, 11), amount: 250000, description: 'Acme Corp Payroll', recurringItemId: 'pay' },
       daysUntilPayday: 10,
       horizonEnd: new Date(2026, 11, 31),
       usualSpendingUntilPayday: 49400,
@@ -200,7 +200,7 @@ describe('DuplicateReviewModal', () => {
     rowsToRemove: 2927, extraSpending: 18359408, extraIncome: 19021687,
     firstDate: new Date(2024, 7, 15), lastDate: new Date(2026, 2, 13),
     byMonth: { '2024-08': 48, '2024-09': 162 },
-    examples: [{ accountName: 'Checking', date: new Date(2025, 0, 21), amount: -15600, description: 'APX     SUREPAY-S1 250121', copies: 2 }],
+    examples: [{ accountName: 'Checking', date: new Date(2025, 0, 21), amount: -15000, description: 'APX     SUREPAY-S1 250121', copies: 2 }],
   };
 
   it('explains the impact and only removes after the user confirms', async () => {
@@ -223,16 +223,16 @@ describe('RecurringItems variable bills', () => {
 
   it('shows that a usage-based bill varies and what the next one will be', async () => {
     api.recurring.getAll.mockResolvedValue([{
-      id: 'srp', description: 'APX SUREPAY', amount: -16800, frequency: 'monthly', startDate: new Date(2024, 6, 20),
+      id: 'srp', description: 'APX SUREPAY', amount: -16000, frequency: 'monthly', startDate: new Date(2024, 6, 20),
       nextOccurrence: new Date(2026, 11, 20), itemType: 'bill', enableReminders: true, autopay: true, isActive: true, createdAt: new Date(),
     }]);
     api.recurring.displayNames.mockResolvedValue(['Apx Surepay']);
     api.recurring.getEstimates.mockResolvedValue({
-      srp: { kind: 'seasonal', nextAmount: 16800, nextDate: new Date(2026, 11, 20), low: 13900, high: 36200, explanation: 'Follows the seasons', backtestError: 0.069, historySize: 29 },
+      srp: { kind: 'seasonal', nextAmount: 16000, nextDate: new Date(2026, 11, 20), low: 12000, high: 35000, explanation: 'Follows the seasons', backtestError: 0.069, historySize: 29 },
     });
     renderWithProviders(<RecurringItems />);
     const info = await screen.findByTestId('variable-bill-info');
-    expect(info).toHaveTextContent('Varies with the season: next one about $186.21, usually $153.95–$402.47');
+    expect(info).toHaveTextContent('Varies with the season: next one about $160.00, usually $120.00–$350.00');
     expect(info.getAttribute('title')).toContain('within about 7%');
   });
 });
@@ -243,12 +243,12 @@ describe('EquityIncomeCard', () => {
   afterEach(() => { cleanupWindowApi(); jest.clearAllMocks(); });
 
   const view = {
-    source: 'Mspbna Ach Trnsfr', accountName: 'Checking', last12: 4021600, prior12: 4222100, growth: 0.95, spread: 0.19,
-    upcoming: [{ date: new Date(2027, 2, 6), expected: 361900, low: 326000, high: 478200, lastYear: 379900 }],
-    expectedNext12: 3432400, lowNext12: 2782600, highNext12: 4082200, backtestTotalError: 0.085,
-    byQuarter: [{ quarter: '2026 Q1', amount: 379900 }, { quarter: '2026 Q2', amount: 1456600 }],
+    source: 'Mspbna Ach Trnsfr', accountName: 'Checking', last12: 4000000, prior12: 4200000, growth: 0.95, spread: 0.19,
+    upcoming: [{ date: new Date(2027, 2, 6), expected: 400000, low: 320000, high: 480000, lastYear: 420000 }],
+    expectedNext12: 3600000, lowNext12: 2900000, highNext12: 4300000, backtestTotalError: 0.085,
+    byQuarter: [{ quarter: '2026 Q1', amount: 420000 }, { quarter: '2026 Q2', amount: 1600000 }],
     recentDeposits: [],
-    standInItems: [{ id: 'b1', name: 'Bonus Q1', amount: 377500, frequency: 'yearly' }],
+    standInItems: [{ id: 'b1', name: 'Bonus Q1', amount: 420000, frequency: 'yearly' }],
     rsu: null,
   };
 
@@ -349,7 +349,7 @@ describe('OpportunitiesPanel', () => {
 
   const view = {
     household: { size: 3, pets: 4 }, months: 6, windowStart: new Date(2026, 5, 1), windowEnd: new Date(2026, 11, 1),
-    monthlyIncome: 828400, monthlySpending: 819900,
+    monthlyIncome: 800000, monthlySpending: 790000,
     comparison: [{ key: 'foodAway', label: 'Eating out', yours: 174900, typical: 39167, categories: [{ categoryId: 'd', name: 'Dining Out', monthly: 174900 }] }],
     opportunities: [
       { id: 'category-foodAway', title: 'Eating out: $1,500 a month vs about $392 for 3-person households', detail: 'A budget of $1,150 a month...', annualImpact: 719300, action: { type: 'budget', categoryId: 'd', categoryName: 'Dining Out', monthly: 115000 } },
@@ -403,18 +403,18 @@ describe('GrowPage', () => {
   const growth = {
     profile: { employerMatchPct: null, contributionPct: null, hsaEligible: null, investedBalance: null, realReturn: 0.05, filingStatus: null, mortgagePrincipalAndInterest: null, refiRate: null, refiTermMonths: null, refiCosts: null },
     unknowns: ['401(k) match and contribution', 'HSA eligibility', 'retirement and investment balances', 'mortgage principal & interest payment'],
-    cashFlow: { months: 6, monthlyIncome: 828000, monthlySpending: 819900, monthlyTransfers: 80000, monthlySurplus: -71000, essentialsMonthly: 493200, emergencyFund: 729000 },
+    cashFlow: { months: 6, monthlyIncome: 800000, monthlySpending: 790000, monthlyTransfers: 70000, monthlySurplus: -60000, essentialsMonthly: 500000, emergencyFund: 700000 },
     duplicatesPending: 0,
     idleCash: 0,
     nextDollar: [
       { id: 'starter-fund', title: 'Starter emergency fund', status: 'done', detail: 'You have $7,000 saved.' },
       { id: 'employer-match', title: '401(k) up to the employer match', status: 'unknown', detail: 'Tell Ledgr your employer match.' },
     ],
-    freedom: { fiNumber: 267516000, savingsRate: -0.077, investedBalance: null, progress: null, yearsToFreedom: null, levers: [] },
-    payYears: [{ year: 2025, regular: 4593200, bonus: 800600, rsu: 0, espp: 1921400, otherStock: 2300700, total: 9615900, paychecks: 25, typicalPaycheck: 177800, partial: false }],
-    tax: { years: [{ year: 2025, refunds: 377600, payments: 0 }], typicalNetRefund: 458700, perMonth: 42500, message: 'You got $3,000 back in 2025...' },
+    freedom: { fiNumber: 258000000, savingsRate: -0.077, investedBalance: null, progress: null, yearsToFreedom: null, levers: [] },
+    payYears: [{ year: 2025, regular: 5000000, bonus: 500000, rsu: 0, espp: 1000000, otherStock: 1500000, total: 8000000, paychecks: 25, typicalPaycheck: 200000, partial: false }],
+    tax: { years: [{ year: 2025, refunds: 300000, payments: 0 }], typicalNetRefund: 300000, perMonth: 25000, message: 'You got $3,000 back in 2025...' },
     sideIncome: null,
-    mortgage: { name: 'Mortgage', balance: 35260500, rate: 0.055, statedPayment: 241300, principalAndInterest: null, base: null, extraOptions: [], refinance: null },
+    mortgage: { name: 'Mortgage', balance: 25000000, rate: 0.055, statedPayment: 200000, principalAndInterest: null, base: null, extraOptions: [], refinance: null },
   };
 
   it('shows the plan, flags unknowns, and asks for the mortgage P&I', async () => {
@@ -502,13 +502,13 @@ describe('Grow tools', () => {
     payYears: [], tax: null, sideIncome: null, mortgage: null,
     w4: {
       settings: { expectedRefund: null, cushion: 30000, currentStep3: 0, currentStep4c: 0 },
-      fromHistory: 377600, expectedRefund: 377600, paychecksPerYear: 26,
-      plan: { action: 'reduce', step3: 346500, step4c: 0, perPaycheck: 13300, perYear: 346500 },
+      fromHistory: 300000, expectedRefund: 300000, paychecksPerYear: 26,
+      plan: { action: 'reduce', step3: 270000, step4c: 0, perPaycheck: 10385, perYear: 270000 },
     },
     eatOut: {
       months: 6, monthlyTotal: 40000, visitsPerMonth: 12, savingsPerMonth: 14000, swapShare: 0.5, homeCostShare: 0.3,
       thisMonth: { spent: 5000, usualByToday: 12000, dayOfMonth: 9, daysInMonth: 31 },
-      places: [{ name: 'Taco Spot', type: 'mexican', idea: 'Batch a bowl kit on Sunday', monthly: 20000, visitsPerMonth: 5, perVisit: 4000, thisMonth: 4000, savingsPerMonth: 7000 }],
+      places: [{ name: 'Taco Spot', type: 'mexican', idea: 'Burrito bowls batch-cook well', monthly: 20000, visitsPerMonth: 5, perVisit: 4000, thisMonth: 4000, savingsPerMonth: 7000 }],
       settings: { swapShare: 0.5, homeCostShare: 0.3 },
     },
     health: {
@@ -525,9 +525,9 @@ describe('Grow tools', () => {
     const plan = await screen.findByTestId('w4-plan');
     expect(plan).toHaveTextContent('enter $2,700 in Step 3');
     expect(plan).toHaveTextContent('Each paycheck grows by about $104');
-    fireEvent.change(screen.getByLabelText('Expected refund'), { target: { value: '6000' } });
+    fireEvent.change(screen.getByLabelText('Expected refund'), { target: { value: '5000' } });
     fireEvent.click(screen.getByTestId('w4-save'));
-    await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ w4: { expectedRefund: 600000, cushion: 30000, currentStep3: 0, currentStep4c: 0 } }));
+    await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ w4: { expectedRefund: 500000, cushion: 30000, currentStep3: 0, currentStep4c: 0 } }));
   });
 
   it('shows eat-out swaps with home ideas and this month\'s pace', async () => {
@@ -536,7 +536,11 @@ describe('Grow tools', () => {
     const card = await screen.findByTestId('eat-out-swaps');
     expect(card).toHaveTextContent('$400 a month');
     expect(card).toHaveTextContent('saves about $140 a month ($1,680 a year)');
-    expect(screen.getByTestId('eat-out-place')).toHaveTextContent('Batch a bowl kit');
+    // Ideas are opt-in; the row shows only numbers and the type
+    expect(screen.getByTestId('eat-out-place')).toHaveTextContent('Mexican');
+    expect(screen.getByTestId('eat-out-place')).not.toHaveTextContent('batch-cook');
+    fireEvent.click(screen.getByLabelText('Show home cooking ideas'));
+    expect(screen.getByTestId('eat-out-place')).toHaveTextContent('Burrito bowls batch-cook well');
     expect(screen.getByTestId('eat-out-month')).toHaveTextContent('$70 less than usual');
     fireEvent.change(screen.getByLabelText('Share of visits to swap'), { target: { value: '0.75' } });
     await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ eatOut: { swapShare: 0.75 } }));

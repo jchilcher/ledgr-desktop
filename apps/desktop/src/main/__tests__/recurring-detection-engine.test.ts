@@ -448,7 +448,7 @@ describe('Recurring Detection Engine', () => {
       // Habits: a restaurant and a store at changing amounts, a person-to-person payment
       ;[1823, 4211, 950, 2875].forEach((amt, i) => add(WF('SUBSHOP ORDER.SUBSHOP'), -amt, weeksAgo(8 - 2 * i)))
       ;[1863, 2204, 1415].forEach((amt, i) => add(WF('FIVE BELOW 1000'), -amt, monthsAgo(9 - 3 * i)))
-      for (let i = 0; i < 3; i++) add(`MONEY TRANSFER AUTHORIZED ON 10/30 CASH APP*FRIEND Springfield CA S00000000000000${i} CARD 0000`, -3000, monthsAgo(2 - i, 30))
+      for (let i = 0; i < 3; i++) add(`MONEY TRANSFER AUTHORIZED ON 10/30 CASH APP*FRIEND Springfield IL S00000000000000${i} CARD 0000`, -3000, monthsAgo(2 - i, 30))
       // A credit card payment is a transfer
       for (let i = 0; i < 6; i++) add('CHASE CREDIT CRD EPAY 260916 0000000000 SMITH JOHN', -80978 - i * 1000, monthsAgo(5 - i, 16))
 

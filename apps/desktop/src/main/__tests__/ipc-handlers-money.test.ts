@@ -126,17 +126,17 @@ describe('IPC Handlers - money features', () => {
     ;(app.getPath as jest.Mock).mockReturnValue(backupDir)
     const acct = ctx.db.createAccount(makeAccount())
     const day = daysFromToday(-400)
-    const first = ctx.db.createTransaction(makeTransaction({ accountId: acct.id, description: 'APX SUREPAY-S1 250121 XXXXX0000', amount: -15600, date: day }))
-    const second = ctx.db.createTransaction(makeTransaction({ accountId: acct.id, description: 'APX              SUREPAY-S1 250121       XXXXX0000', amount: -15600, date: day }))
+    const first = ctx.db.createTransaction(makeTransaction({ accountId: acct.id, description: 'APX SUREPAY-S1 250121 XXXXX0000', amount: -15000, date: day }))
+    const second = ctx.db.createTransaction(makeTransaction({ accountId: acct.id, description: 'APX              SUREPAY-S1 250121       XXXXX0000', amount: -15000, date: day }))
     // the re-imported copy arrived months later; the first copy is the one a bill payment points at
     ctx.db.rawDb.prepare('UPDATE transactions SET createdAt = ? WHERE id = ?').run(Date.now(), second.id)
     ctx.db.rawDb.prepare('UPDATE transactions SET createdAt = ? WHERE id = ?').run(Date.now() - 180 * 86400000, first.id)
     ctx.db.updateTransaction(second.id, { isInternalTransfer: false, notes: 'paid early' })
     const bill = ctx.db.createRecurringItem(makeRecurringItem({ description: 'APX SUREPAY', accountId: acct.id }))
-    const payment = ctx.db.createRecurringPayment({ recurringItemId: bill.id, dueDate: day, amount: -15600, status: 'paid', transactionId: first.id, paidDate: day })
+    const payment = ctx.db.createRecurringPayment({ recurringItemId: bill.id, dueDate: day, amount: -15000, status: 'paid', transactionId: first.id, paidDate: day })
 
     const report = await getHandler('transactions:findDuplicates')() as { rowsToRemove: number; extraSpending: number }
-    expect(report).toMatchObject({ rowsToRemove: 1, extraSpending: 15600 })
+    expect(report).toMatchObject({ rowsToRemove: 1, extraSpending: 15000 })
 
     const result = await getHandler('transactions:removeDuplicates')() as { removed: number; backupPath: string }
     expect(result.removed).toBe(1)
