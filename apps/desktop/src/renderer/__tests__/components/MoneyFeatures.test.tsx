@@ -104,7 +104,7 @@ describe('MoneyOverview', () => {
         { safeToSpend: -50000, status: 'shortfall', headline: "You're $500 short of covering your bills before Dec 16." },
         { shortfall: 50000, items: [], freed: 0, remainingShortfall: 50000, everydayLimitPerDay: 0, steps: ['Call ahead about Mortgage'] }
       ),
-      savingsBackup: { available: 905700, needed: 105000, moveBy: new Date(2026, 11, 16), covers: true, accountNames: ['Savings'] },
+      savingsBackup: { available: 1000000, needed: 105000, moveBy: new Date(2026, 11, 16), covers: true, accountNames: ['Savings'] },
     };
     render(<MoneyOverview accounts={accounts} transactions={[]} spendingPlan={result} freshness={[]} onOpenPlan={jest.fn()} onNavigate={jest.fn()} />);
     expect(screen.getByTestId('savings-backup-panel')).toHaveTextContent('Savings ($10,000) covers it');
@@ -116,7 +116,7 @@ describe('MoneyOverview', () => {
     const onNavigate = jest.fn();
     render(
       <MoneyOverview
-        accounts={[...accounts, { id: 'card', name: 'Amazon Card', type: 'credit', balance: -400600 } as Account]}
+        accounts={[...accounts, { id: 'card', name: 'Amazon Card', type: 'credit', balance: -400000 } as Account]}
         transactions={[]}
         spendingPlan={null}
         freshness={[{ accountId: 'card', name: 'Amazon Card', type: 'credit', lastTransactionDate: new Date(2026, 2, 12), daysSinceLastTransaction: 264, stale: true }]}
