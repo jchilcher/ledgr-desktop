@@ -6,6 +6,9 @@ import type {
   RuleHealth,
   MaintenanceSummary,
   AccountFreshness,
+  DuplicateReport,
+  BillEstimateView,
+  EquityView,
 } from './money-types';
 import {
   BillPriority,
@@ -318,6 +321,10 @@ export interface API {
     findTransferPairs: (options?: { maxDaysApart?: number }) => Promise<TransferPairSummary[]>;
     /** Flag transactions as internal transfers; returns how many were updated. */
     markAsTransfers: (ids: string[]) => Promise<number>;
+    /** Rows imported more than once (same date/amount/description, spacing ignored) */
+    findDuplicates: () => Promise<DuplicateReport>;
+    /** Back up, then remove the extra copies (keeping the user's edits). */
+    removeDuplicates: () => Promise<{ removed: number; backupPath: string }>;
   };
 
   categories: {
@@ -431,6 +438,8 @@ export interface API {
     setPriority: (id: string, priority: BillPriority | null) => Promise<RecurringItem | null>;
     /** Roll dates forward, match payments to transactions, update amounts */
     maintain: () => Promise<MaintenanceSummary | null>;
+    /** How each item's amount is estimated (usage-based bills vary by season) */
+    getEstimates: () => Promise<Record<string, BillEstimateView>>;
     /** Priority per item id: the user's choice, or Ledgr's guess (isDefault) */
     getPriorities: () => Promise<Record<string, { priority: BillPriority; isDefault: boolean }>>;
     getMaintenanceSummary: () => Promise<MaintenanceSummary | null>;
@@ -1934,6 +1943,21 @@ export interface API {
   spendingPlan: {
     get: (options?: { lookbackDays?: number }) => Promise<SpendingPlanResult>;
     setSettings: (settings: Partial<SpendingPlanSettings>) => Promise<SpendingPlanSettings>;
+  };
+
+  // ==================== Stock-plan income ====================
+  equity: {
+    /** Learned stock-plan income (RSU/ESPP deposits), or null when none is found */
+    get: () => Promise<EquityView | null>;
+    /** Turn off fixed items the learned estimate replaces */
+    retireStandIns: () => Promise<{ retired: number }>;
+    /** Pick and import an E*TRADE Stock Plan expanded export (.xlsx) for exact RSU vests */
+    importSchedule: () => Promise<{ imported: boolean; error?: string; grants?: number; futureVests?: number }>;
+    /** Refresh the share price (sends only the ticker symbol to the price service) */
+    refreshPrice: () => Promise<{ updated: boolean; price?: number }>;
+    clearSchedule: () => Promise<boolean>;
+    /** ESPP contribution taken from each paycheck, in cents (null to clear) */
+    setEsppContribution: (centsPerPaycheck: number | null) => Promise<boolean>;
   };
 
   // ==================== Smart categorisation ====================

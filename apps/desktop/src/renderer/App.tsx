@@ -15,6 +15,7 @@ import RecurringItemRules from './components/RecurringItemRules';
 
 import CategoryManager from './components/CategoryManager';
 import RecurringSuggestions from './components/RecurringSuggestions';
+import EquityIncomeCard from './components/EquityIncomeCard';
 import BudgetGoals from './components/BudgetGoals';
 import SpendingAlerts from './components/SpendingAlerts';
 import SavingsGoals from './components/SavingsGoals';
@@ -1024,10 +1025,12 @@ const AppContent: React.FC = () => {
           </div>
           {recurringTab === 'items' && (
             <>
-              <RecurringItems />
-              <div style={{ marginTop: '32px' }}>
+              <EquityIncomeCard />
+              {/* Bills found in the history come first: they change forecasts until tracked */}
+              <div style={{ marginBottom: '24px' }}>
                 <RecurringSuggestions />
               </div>
+              <RecurringItems />
             </>
           )}
           {recurringTab === 'calendar' && <BillCalendar />}

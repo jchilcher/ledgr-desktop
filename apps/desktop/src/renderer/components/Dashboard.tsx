@@ -2,8 +2,9 @@ import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { Responsive, WidthProvider, Layout, Layouts } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
-import { Account, Transaction, Category, TransactionSplit, SavingsGoalAlert, RecurringItem, AgeOfMoneyResult } from '../../shared/types';
-import type { SpendingPlanResult, AccountFreshness } from '../../shared/money-types';
+import { Account, Transaction, Category, TransactionSplit, SavingsGoalAlert, RecurringItem, AgeOfMoneyResult, RecurringSuggestion } from '../../shared/types';
+import type { SpendingPlanResult, AccountFreshness, DuplicateReport } from '../../shared/money-types';
+import DuplicateReviewModal from './DuplicateReviewModal';
 import EmptyState from './EmptyState';
 import MoneyOverview from './MoneyOverview';
 import SpendingPlanModal from './SpendingPlanModal';
@@ -142,6 +143,9 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [allTransactions, setAllTransactions] = useState<Transaction[]>([]);
   const [allAccounts, setAllAccounts] = useState<Account[]>([]);
   const [showPlan, setShowPlan] = useState(false);
+  const [duplicates, setDuplicates] = useState<DuplicateReport | null>(null);
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  const [untrackedBills, setUntrackedBills] = useState<RecurringSuggestion[]>([]);
   const [uncategorizedTotal, setUncategorizedTotal] = useState(0);
   const [ageOfMoneyData, setAgeOfMoneyData] = useState<AgeOfMoneyResult | null>(null);
 
@@ -523,12 +527,19 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
   const loadSpendingPlan = async () => {
     try {
-      const [plan, fresh] = await Promise.all([
+      const [plan, fresh, dupes, detected] = await Promise.all([
         window.api.spendingPlan.get({ lookbackDays: readStoredLookbackDays() }),
         window.api.accounts.getFreshness().catch(() => [] as AccountFreshness[]),
+        window.api.transactions.findDuplicates().catch(() => null),
+        window.api.recurringDetection.analyze().catch(() => [] as RecurringSuggestion[]),
       ]);
       setSpendingPlan(plan);
       setFreshness(fresh);
+      setDuplicates(dupes);
+      // Confident bills found in the history but not in the forecast, and still being
+      // charged (a subscription that stopped months ago shouldn't be added)
+      setUntrackedBills((detected ?? []).filter(s =>
+        s.type === 'expense' && s.confidence >= 70 && (s.confidenceFactors?.missedPayments ?? 0) === 0));
     } catch {
       // Non-critical
     }
@@ -1018,6 +1029,53 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {duplicates && duplicates.rowsToRemove > 0 && (
+        <div
+          role="alert"
+          data-testid="duplicates-banner"
+          style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)',
+            padding: '10px 14px', marginBottom: 'var(--space-3)', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-danger-bg)', border: '1px solid var(--color-danger)',
+          }}
+        >
+          <span>
+            <strong>{duplicates.rowsToRemove.toLocaleString()} transactions were imported twice.</strong>{' '}
+            {formatCurrency(duplicates.extraSpending)} of spending and {formatCurrency(duplicates.extraIncome)} of income are counted
+            twice in reports for those months.
+          </span>
+          <button className="btn btn-primary btn-sm" onClick={() => setShowDuplicates(true)}>Review &amp; fix</button>
+        </div>
+      )}
+
+      {untrackedBills.length > 0 && (
+        <div
+          role="status"
+          data-testid="untracked-bills-banner"
+          style={{
+            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)',
+            padding: '10px 14px', marginBottom: 'var(--space-3)', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-primary-light)', border: '1px solid var(--color-primary)',
+          }}
+        >
+          <span>
+            <strong>Found {untrackedBills.length} recurring bill{untrackedBills.length === 1 ? '' : 's'} you aren&apos;t tracking:</strong>{' '}
+            {untrackedBills.slice(0, 4).map(s => s.displayName || s.description).join(', ')}
+            {untrackedBills.length > 4 ? ` and ${untrackedBills.length - 4} more` : ''}.
+            {' '}Add them so forecasts and safe-to-spend include them.
+          </span>
+          <button className="btn btn-primary btn-sm" onClick={() => onNavigate('recurring')}>Review</button>
+        </div>
+      )}
+
+      {showDuplicates && duplicates && (
+        <DuplicateReviewModal
+          report={duplicates}
+          onClose={() => setShowDuplicates(false)}
+          onRemoved={() => { loadDashboardData(); }}
+        />
       )}
 
       <MoneyOverview

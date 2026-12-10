@@ -430,4 +430,52 @@ describe('Recurring Detection Engine', () => {
       expect(income!.suggestReminders).toBe(false)
     })
   })
+
+  describe('bills vs habits (real bank formats)', () => {
+    const WF = (merchant: string) =>
+      `PURCHASE                                AUTHORIZED ON   01/02 ${merchant}        SALEM          MA  S000000000000000   CARD 0000`
+    const add = (description: string, amount: number, date: Date, extra: Record<string, unknown> = {}) =>
+      db.createTransaction({ accountId, date, amount, description, categoryId, importSource: 'file', isRecurring: false, ...extra })
+
+    it('finds usage-based bills and steady subscriptions, not store habits or card payments', () => {
+      const electric = [15500, 33500, 28900, 23500, 18900, 13100, 15600, 15100, 14100, 15400, 14800, 22300, 27400, 30300]
+      electric.forEach((amt, i) => {
+        add(`APX              SUREPAY-S1 2501${i} XXXXX0000 SMITH JOHN`, -amt, monthsAgo(13 - i, 20))
+        // the same statement imported twice in another format
+        add(`APX SUREPAY-S1 2501${i} XXXXX0000 SMITH JOHN`, -amt, monthsAgo(13 - i, 20))
+      })
+      for (let i = 0; i < 6; i++) add('COX COMM ATL 260102 SMITH JOHN', -6914, monthsAgo(5 - i, 2))
+      // Habits: a restaurant and a store at changing amounts, a person-to-person payment
+      ;[1823, 4211, 950, 2875].forEach((amt, i) => add(WF('SUBSHOP ORDER.SUBSHOP'), -amt, weeksAgo(8 - 2 * i)))
+      ;[1863, 2204, 1415].forEach((amt, i) => add(WF('FIVE BELOW 1000'), -amt, monthsAgo(9 - 3 * i)))
+      for (let i = 0; i < 3; i++) add(`MONEY TRANSFER AUTHORIZED ON 10/30 CASH APP*FRIEND Springfield CA S00000000000000${i} CARD 0000`, -3000, monthsAgo(2 - i, 30))
+      // A credit card payment is a transfer
+      for (let i = 0; i < 6; i++) add('CHASE CREDIT CRD EPAY 260916 0000000000 SMITH JOHN', -80978 - i * 1000, monthsAgo(5 - i, 16))
+
+      const suggestions = detectRecurringPayments(db.getTransactions())
+      const names = suggestions.map(s => s.displayName)
+
+      expect(names).toEqual(expect.arrayContaining(['Apx Surepay', 'Cox Comm Atl']))
+      expect(names.some(n => /Subshop|Five Below|Cash App|Friend|Chase/i.test(n ?? ''))).toBe(false)
+
+      const srp = suggestions.find(s => s.displayName === 'Apx Surepay')!
+      expect(srp.occurrences).toBe(electric.length) // imported-twice copies collapsed
+      expect(srp.isVariable).toBe(true)
+      expect(srp.typicalLow).toBeLessThan(srp.typicalHigh!)
+      expect(srp.suggestReminders).toBe(true)
+      expect(suggestions.find(s => s.displayName === 'Cox Comm Atl')!.isVariable).toBe(false)
+    })
+
+    it('does not suggest a bill that is already tracked under another name', () => {
+      const ids: string[] = []
+      for (let i = 0; i < 5; i++) ids.push(add('ACME MORTGAGE MTG PYT 111426 0000000000 SMITH JOHN', -241300, monthsAgo(4 - i, 16)).id)
+      // tracked as "House payment": nothing in the name matches, but its payments are linked
+      expect(detectRecurringPayments(db.getTransactions(), ['House payment'])).toHaveLength(1)
+      expect(detectRecurringPayments(db.getTransactions(), ['House payment'], [], 3, 60, { trackedTransactionIds: new Set(ids) })).toHaveLength(0)
+      // a name that is part of the bank's description counts as the same bill
+      expect(detectRecurringPayments(db.getTransactions(), ['Mortgage'])).toHaveLength(0)
+      // or under the same merchant name
+      expect(detectRecurringPayments(db.getTransactions(), ['ACME Mortgage'])).toHaveLength(0)
+    })
+  })
 })

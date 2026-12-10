@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('transactions:findTransferPairs', options),
     markAsTransfers: (ids: string[]) =>
       ipcRenderer.invoke('transactions:markAsTransfers', ids),
+    findDuplicates: () => ipcRenderer.invoke('transactions:findDuplicates'),
+    removeDuplicates: () => ipcRenderer.invoke('transactions:removeDuplicates'),
   },
 
   // Category API
@@ -292,6 +294,7 @@ contextBridge.exposeInMainWorld('api', {
     setPriority: (id: string, priority: string | null) => ipcRenderer.invoke('recurring:setPriority', id, priority),
     maintain: () => ipcRenderer.invoke('recurring:maintain'),
     getPriorities: () => ipcRenderer.invoke('recurring:getPriorities'),
+    getEstimates: () => ipcRenderer.invoke('recurring:getEstimates'),
     getMaintenanceSummary: () => ipcRenderer.invoke('recurring:getMaintenanceSummary'),
     displayNames: (descriptions: string[]) => ipcRenderer.invoke('recurring:displayNames', descriptions),
     getActive: () => ipcRenderer.invoke('recurring:getActive'),
@@ -1293,6 +1296,16 @@ contextBridge.exposeInMainWorld('api', {
     get: (options?: { lookbackDays?: number }) => ipcRenderer.invoke('spendingPlan:get', options),
     setSettings: (settings: { accountIds?: string[]; cushion?: number }) =>
       ipcRenderer.invoke('spendingPlan:setSettings', settings),
+  },
+
+  // ==================== Stock-plan income ====================
+  equity: {
+    get: () => ipcRenderer.invoke('equity:get'),
+    retireStandIns: () => ipcRenderer.invoke('equity:retireStandIns'),
+    importSchedule: () => ipcRenderer.invoke('equity:importSchedule'),
+    refreshPrice: () => ipcRenderer.invoke('equity:refreshPrice'),
+    clearSchedule: () => ipcRenderer.invoke('equity:clearSchedule'),
+    setEsppContribution: (centsPerPaycheck: number | null) => ipcRenderer.invoke('equity:setEsppContribution', centsPerPaycheck),
   },
 
   // ==================== Smart categorisation ====================

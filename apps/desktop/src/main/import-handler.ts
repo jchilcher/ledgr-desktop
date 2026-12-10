@@ -3,6 +3,7 @@ import { parseCSV } from './csv-parser';
 import { parseOFX } from './ofx-parser';
 import { ImportResult } from '../shared/window';
 import { CategorizationEngine, ImportCategorizer } from './categorization-engine';
+import { normalizeDescriptionForDuplicates } from '@ledgr/core';
 import * as path from 'path';
 
 /**
@@ -63,8 +64,16 @@ export async function importTransactionsFromFile(
     const categorizationEngine = new CategorizationEngine(db);
     if (importCategorizer) categorizationEngine.setImportCategorizer(importCategorizer);
 
-    // Get existing transactions for duplicate detection
-    const existingTransactions = db.getTransactionsByAccount(accountId);
+    // Existing rows by (date, description ignoring spacing/case, amount). Each
+    // existing row matches one incoming row, so repeated identical purchases
+    // on one day are still imported when only some were imported before.
+    const existingCounts = new Map<string, number>();
+    const dupKey = (date: Date, description: string, cents: number) =>
+      `${date.getTime()}|${normalizeDescriptionForDuplicates(description)}|${cents}`;
+    for (const existing of db.getTransactionsByAccount(accountId)) {
+      const k = dupKey(existing.date, existing.description, existing.amount);
+      existingCounts.set(k, (existingCounts.get(k) ?? 0) + 1);
+    }
 
     let imported = 0;
     let duplicates = 0;
@@ -74,14 +83,10 @@ export async function importTransactionsFromFile(
       // Check for duplicate (same date, description, and amount)
       // Note: existing amounts are in cents, parsedTx.amount is in dollars
       const parsedAmountInCents = Math.round(parsedTx.amount * 100);
-      const isDuplicate = existingTransactions.some(
-        existing =>
-          existing.date.getTime() === parsedTx.date.getTime() &&
-          existing.description === parsedTx.description &&
-          existing.amount === parsedAmountInCents
-      );
-
-      if (isDuplicate) {
+      const k = dupKey(parsedTx.date, parsedTx.description, parsedAmountInCents);
+      const remaining = existingCounts.get(k) ?? 0;
+      if (remaining > 0) {
+        existingCounts.set(k, remaining - 1);
         duplicates++;
         continue;
       }

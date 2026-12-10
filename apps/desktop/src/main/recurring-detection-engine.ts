@@ -1,5 +1,11 @@
 import { randomUUID } from 'crypto';
-import { addMonthsClamped } from '@ledgr/core';
+import {
+  addMonthsClamped,
+  merchantKey,
+  merchantSimilarity,
+  cleanMerchantName,
+  buildBillEstimator,
+} from '@ledgr/core';
 import { Transaction, RecurringSuggestion, DetectedFrequency } from '../shared/types';
 
 interface TransactionGroup {
@@ -279,6 +285,26 @@ function analyzeAmounts(transactions: Transaction[]): { isConsistent: boolean; a
   };
 }
 
+// Card payments and moves between the user's own accounts are transfers, not bills
+const TRANSFER_LIKE = /\b(EPAY|CRD EPAY|CREDIT CRD|CARD ?PAYMENT|PAYMENT THANK YOU|AUTOPAY PAYMENT|ONLINE TRANSFER|TRANSFER (TO|FROM)|SAVE AS YOU GO|ACH TRNSFR)\b/i;
+// Card purchases at a store or restaurant: a habit unless the amount is steady
+const CARD_PURCHASE = /\b(PURCHASE|POS|DEBIT CARD|CHECKCARD|CHECK CARD)\b/i;
+// Person-to-person payments
+const PERSON_TO_PERSON = /\b(CASH APP|ZELLE|VENMO|MONEY TRANSFER)\b/i;
+
+export interface DetectionOptions {
+  /** Transaction ids already linked to tracked recurring items (renamed items still count as tracked) */
+  trackedTransactionIds?: Set<string>;
+  /** Words shared by many merchants (owner name, home city), ignored when comparing names */
+  noiseWords?: Set<string>;
+}
+
+function sameMerchant(a: string, b: string, noise?: Set<string>): boolean {
+  const ka = merchantKey(a);
+  if (ka !== '' && ka === merchantKey(b)) return true;
+  return merchantSimilarity(a, b, noise) >= 0.99;
+}
+
 /**
  * Detect recurring payments from transaction history
  */
@@ -287,18 +313,24 @@ export function detectRecurringPayments(
   existingRecurringDescriptions: string[] = [],
   existingBillNames: string[] = [],
   minOccurrences: number = 3,
-  minConfidence: number = 60
+  minConfidence: number = 60,
+  options: DetectionOptions = {}
 ): RecurringSuggestion[] {
+  const tracked = options.trackedTransactionIds ?? new Set<string>();
+  const existingNames = [...existingRecurringDescriptions, ...existingBillNames];
+
   // Include both expenses (negative) and income (positive), exclude zero amounts
   const filtered = transactions
-    .filter(t => t.amount !== 0)
+    .filter(t => t.amount !== 0 && !t.isInternalTransfer && !t.isHidden)
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
-  // Group by normalized description + sign (income vs expense kept separate)
+  // Group by merchant + sign (income vs expense kept separate). The cleaned
+  // merchant ignores bank boilerplate, store numbers and padded spacing.
   const groups: Map<string, TransactionGroup> = new Map();
 
   for (const tx of filtered) {
-    const normalized = normalizeDescription(tx.description);
+    if (TRANSFER_LIKE.test(tx.description)) continue;
+    const normalized = (merchantKey(tx.description) || normalizeDescription(tx.description)).toLowerCase();
     if (normalized.length < 3) continue; // Skip very short descriptions
 
     const sign = tx.amount > 0 ? '+' : '-';
@@ -310,24 +342,32 @@ export function detectRecurringPayments(
         transactions: [],
       });
     }
-    groups.get(key)!.transactions.push(tx);
+    const group = groups.get(key)!;
+    // The same payment imported twice is one payment
+    const day = new Date(tx.date).toDateString();
+    if (group.transactions.some(t => t.amount === tx.amount && new Date(t.date).toDateString() === day)) continue;
+    group.transactions.push(tx);
   }
-
-  // Normalize existing recurring/bill names for comparison
-  const existingNormalized = new Set([
-    ...existingRecurringDescriptions.map(normalizeDescription),
-    ...existingBillNames.map(normalizeDescription),
-  ]);
 
   const suggestions: RecurringSuggestion[] = [];
 
   for (const [, group] of groups) {
     const normalized = group.normalizedDescription;
-    // Skip if already tracked
-    if (existingNormalized.has(normalized)) continue;
+    const sample = group.transactions[0].description;
+    // Skip if already tracked: same merchant as an item, or paid an item's bill
+    if (existingNames.some(name => sameMerchant(name, sample, options.noiseWords))) continue;
+    if (group.transactions.some(t => tracked.has(t.id))) continue;
 
     // Need minimum occurrences
     if (group.transactions.length < minOccurrences) continue;
+
+    // Store/restaurant purchases and payments to people are habits unless
+    // they repeat steadily at a steady amount
+    const isHabitProne = (CARD_PURCHASE.test(sample) && !/RECURRING PAYMENT/i.test(sample)) || PERSON_TO_PERSON.test(sample);
+    if (isHabitProne) {
+      if (group.transactions.length < Math.max(4, minOccurrences)) continue;
+      if (analyzeAmounts(group.transactions).variance >= 0.1) continue;
+    }
 
     // Analyze intervals
     const intervalAnalysis = analyzeIntervals(group.transactions);
@@ -364,13 +404,19 @@ export function detectRecurringPayments(
     // Determine if this is income or expense based on transaction amounts
     const isIncome = group.transactions[0].amount > 0;
 
-    // Determine if we should suggest enabling reminders
-    // Suggest reminders for: fixed-amount expenses with monthly/quarterly/yearly frequency
-    // Don't suggest reminders for: income, variable amounts, or weekly/biweekly
+    // Reminders for bills (fixed or usage-based) on a monthly-or-longer schedule
     const suggestReminders: boolean =
       !isIncome &&
-      amountAnalysis.isConsistent &&
       ['monthly', 'quarterly', 'yearly'].includes(intervalAnalysis.frequency);
+
+    // Usage-based bills (electric, water) vary; estimate the next one from history
+    const history = [...group.transactions]
+      .map(t => ({ date: new Date(t.date), amount: Math.abs(t.amount) }))
+      .sort((a, b) => a.date.getTime() - b.date.getTime());
+    const estimator = !amountAnalysis.isConsistent
+      ? buildBillEstimator(history, toUnifiedFrequency(intervalAnalysis.frequency))
+      : null;
+    const isVariable = !!estimator && estimator.kind !== 'fixed';
 
     // Calculate amount consistency as 100 - variance percentage (capped at 100)
     const amountVariance = Math.round(Math.max(0, 100 - amountAnalysis.variance * 100));
@@ -378,9 +424,15 @@ export function detectRecurringPayments(
     suggestions.push({
       id: randomUUID(),
       description: mostRecent.description,
+      displayName: cleanMerchantName(mostRecent.description, options.noiseWords),
       normalizedDescription: normalized,
       amount: Math.abs(mostRecent.amount),
-      averageAmount: amountAnalysis.average,
+      // For usage-based bills, the estimate for the next bill (not an all-time average)
+      averageAmount: isVariable ? estimator!.amountOn(nextExpected) : amountAnalysis.average,
+      isVariable,
+      typicalLow: isVariable ? estimator!.low : undefined,
+      typicalHigh: isVariable ? estimator!.high : undefined,
+      amountExplanation: isVariable ? estimator!.explanation : undefined,
       frequency: intervalAnalysis.frequency,
       confidence: adjustedConfidence,
       confidenceFactors: {

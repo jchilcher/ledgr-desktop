@@ -452,7 +452,7 @@ export default function RecurringSuggestions() {
     try {
       await window.api.recurringDetection.approve(suggestion, enableReminders, itemType);
       setSuggestions(prev => prev.filter(s => s.id !== suggestion.id));
-      setSuccessMessage(`Added "${suggestion.description}" to recurring${enableReminders ? ' with payment tracking' : ''}`);
+      setSuccessMessage(`Added "${suggestion.displayName || suggestion.description}" to recurring${enableReminders ? ' with payment tracking' : ''}`);
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err) {
       setError('Failed to create recurring item');
@@ -544,7 +544,7 @@ export default function RecurringSuggestions() {
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '12px' }}>
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '16px' }}>{suggestion.description}</span>
+                    <span style={{ fontWeight: 600, fontSize: '16px' }} title={suggestion.description}>{suggestion.displayName || suggestion.description}</span>
                     <span style={{
                       fontSize: '11px',
                       fontWeight: 500,
@@ -557,10 +557,20 @@ export default function RecurringSuggestions() {
                     </span>
                   </div>
                   <div style={{ fontSize: '14px', color: 'var(--color-text-muted)' }}>
+                    {suggestion.isVariable && 'about '}
                     {suggestion.type === 'income' ? '+' : ''}{formatCurrency(suggestion.averageAmount)} • {FREQUENCY_LABELS[suggestion.frequency] || suggestion.frequency}
                     {suggestion.frequency === 'monthly' && suggestion.dayOfMonth && ` (day ${suggestion.dayOfMonth})`}
                     {suggestion.frequency === 'weekly' && suggestion.dayOfWeek !== undefined && ` (${DAY_NAMES[suggestion.dayOfWeek]})`}
                   </div>
+                  <div style={{ fontSize: '13px', color: (suggestion.confidenceFactors?.missedPayments ?? 0) > 0 ? 'var(--color-warning)' : 'var(--color-text-muted)' }} data-testid="suggestion-last-charged">
+                    Last charged {new Date(suggestion.lastOccurrence).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                    {(suggestion.confidenceFactors?.missedPayments ?? 0) > 0 && ' · may have stopped (or moved to a card that isn\'t up to date)'}
+                  </div>
+                  {suggestion.isVariable && suggestion.typicalLow !== undefined && suggestion.typicalHigh !== undefined && (
+                    <div style={{ fontSize: '13px', color: 'var(--color-text-muted)' }} title={suggestion.amountExplanation} data-testid="suggestion-variable">
+                      Amount varies ({formatCurrency(suggestion.typicalLow)}–{formatCurrency(suggestion.typicalHigh)} over the last year); forecasts estimate each bill
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <div

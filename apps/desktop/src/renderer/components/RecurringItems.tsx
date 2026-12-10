@@ -9,7 +9,7 @@ import { useHousehold } from '../contexts/HouseholdContext';
 import TransactionPickerModal from './TransactionPickerModal';
 import { toDateInputValue, parseDateInput, startOfToday } from '../../shared/dates';
 import type { BillPriority } from '../../shared/types';
-import type { MaintenanceSummary } from '../../shared/money-types';
+import type { MaintenanceSummary, BillEstimateView } from '../../shared/money-types';
 import { PRIORITY_LABELS, PRIORITY_HELP } from '../../shared/money-types';
 
 const PRIORITY_OPTIONS: BillPriority[] = ['essential', 'important', 'flexible', 'optional'];
@@ -71,6 +71,7 @@ export default function RecurringItems() {
   const [maintenance, setMaintenance] = useState<MaintenanceSummary | null>(null);
   const [displayNames, setDisplayNames] = useState<Map<string, string>>(new Map());
   const [priorities, setPriorities] = useState<Record<string, { priority: BillPriority; isDefault: boolean }>>({});
+  const [estimates, setEstimates] = useState<Record<string, BillEstimateView>>({});
   const [loading, setLoading] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -168,6 +169,7 @@ export default function RecurringItems() {
         window.api.recurring.getPriorities().catch(() => ({} as Record<string, { priority: BillPriority; isDefault: boolean }>)),
       ]);
       setPriorities(prio);
+      setEstimates(await window.api.recurring.getEstimates().catch(() => ({} as Record<string, BillEstimateView>)));
       setDisplayNames(new Map(visibleItems.map((i, idx) => [i.id, names?.[idx] || i.description])));
       setAccounts(allAccounts);
       setCategories(allCategories);
@@ -703,8 +705,23 @@ export default function RecurringItems() {
                 )}
               </div>
               <div style={{ fontSize: '14px', fontWeight: 600, color: item.amount >= 0 ? 'var(--color-success)' : 'var(--color-danger)' }}>
+                {estimates[item.id] && estimates[item.id].kind !== 'fixed' && 'about '}
                 {formatCurrency(item.amount)} / {FREQUENCY_LABELS[item.frequency]}
               </div>
+              {estimates[item.id] && estimates[item.id].kind !== 'fixed' && (() => {
+                const e = estimates[item.id];
+                const accuracy = e.backtestError != null ? ` Past estimates were within about ${Math.round(e.backtestError * 100)}% on average.` : '';
+                return (
+                  <div
+                    data-testid="variable-bill-info"
+                    title={`${e.explanation}.${accuracy}`}
+                    style={{ fontSize: '12px', color: 'var(--color-text-muted)', marginTop: '2px' }}
+                  >
+                    {e.kind === 'seasonal' ? 'Varies with the season' : 'Varies'}: next one about {formatCurrency(e.nextAmount)},
+                    usually {formatCurrency(e.low)}–{formatCurrency(e.high)}. Forecasts estimate each month.
+                  </div>
+                );
+              })()}
               <div style={{ fontSize: '13px', color: 'var(--color-text-muted)', marginTop: '4px' }}>
                 {item.dayOfMonth && `Due on the ${item.dayOfMonth}${getOrdinalSuffix(item.dayOfMonth)}`}
                 {item.categoryId && ` - ${getCategoryName(item.categoryId)}`}
@@ -841,7 +858,8 @@ export default function RecurringItems() {
           Kept up to date automatically:
           {maintenance.paymentsMatched > 0 && ` matched ${maintenance.paymentsMatched} payment${maintenance.paymentsMatched === 1 ? '' : 's'} to your transactions;`}
           {maintenance.datesRolledForward > 0 && ` moved ${maintenance.datesRolledForward} next date${maintenance.datesRolledForward === 1 ? '' : 's'} forward;`}
-          {maintenance.amountsUpdated.length > 0 && ` updated ${maintenance.amountsUpdated.map(a => `${a.name} to ${formatCurrency(a.amount)}`).join(', ')} to match what you actually paid`}
+          {maintenance.amountsUpdated.some(a => !a.estimated) && ` updated ${maintenance.amountsUpdated.filter(a => !a.estimated).map(a => `${a.name} to ${formatCurrency(a.amount)}`).join(', ')} to match what you actually paid;`}
+          {maintenance.amountsUpdated.some(a => a.estimated) && ` set ${maintenance.amountsUpdated.filter(a => a.estimated).map(a => `${a.name} to about ${formatCurrency(a.amount)}`).join(', ')}, the estimate for the next bill`}
           {maintenance.paymentsRetired > 0 && `; cleared ${maintenance.paymentsRetired} old reminder${maintenance.paymentsRetired === 1 ? '' : 's'} with no matching payment`}
         </div>
       )}
