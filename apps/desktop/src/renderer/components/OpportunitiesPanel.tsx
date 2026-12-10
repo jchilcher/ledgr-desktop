@@ -3,6 +3,8 @@ import type { OpportunitiesView, OpportunityAction } from '../../shared/money-ty
 
 interface OpportunitiesPanelProps {
   onNavigate: (view: string) => void;
+  /** Grow page: list everything; Dashboard: top few with a link to Grow */
+  showAll?: boolean;
 }
 
 const money = (cents: number) =>
@@ -16,16 +18,16 @@ const ACTION_LABEL: Record<OpportunityAction['type'], string | null> = {
   none: null,
 };
 
-const SHOW_FIRST = 4;
+const SHOW_FIRST = 3;
 
 /**
  * Ranked, quantified suggestions from the user's own numbers, plus how their
  * spending compares with similar households (public BLS survey data bundled
  * in the app; nothing leaves the computer).
  */
-export default function OpportunitiesPanel({ onNavigate }: OpportunitiesPanelProps) {
+export default function OpportunitiesPanel({ onNavigate, showAll: showAllProp = false }: OpportunitiesPanelProps) {
   const [view, setView] = useState<OpportunitiesView | null>(null);
-  const [showAll, setShowAll] = useState(false);
+  const showAll = showAllProp;
   const [showCompare, setShowCompare] = useState(false);
   const [size, setSize] = useState('');
   const [pets, setPets] = useState('');
@@ -121,9 +123,9 @@ export default function OpportunitiesPanel({ onNavigate }: OpportunitiesPanelPro
       </div>
 
       <div style={{ display: 'flex', gap: 8, marginTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-        {view.opportunities.length > SHOW_FIRST && (
-          <button className="btn btn-secondary btn-sm" onClick={() => setShowAll(s => !s)}>
-            {showAll ? 'Show fewer' : `Show ${view.opportunities.length - SHOW_FIRST} more`}
+        {!showAllProp && (
+          <button className="btn btn-secondary btn-sm" onClick={() => onNavigate('grow')} data-testid="open-grow">
+            {view.opportunities.length > SHOW_FIRST ? `See all ${view.opportunities.length} in Grow` : 'Open Grow'}
           </button>
         )}
         {view.comparison.length > 0 && (

@@ -20,11 +20,46 @@ import {
   summarizeEquityIncome,
   findEquityStandInItems,
   findEquityDeposits,
+  buildEquityPattern,
+  equitySourceKey,
+  DEFAULT_ESPP_TERMS,
+  buildManualRsuSchedule,
+  eatOutSwaps,
+  compareHealthPlans,
+  healthAccountLimits,
+  planW4Adjustment,
+  expectedRefundFromHistory,
+  type ManualGrantInput,
+  type EsppTerms,
+  type EatOutSwaps,
+  type HealthPlan,
+  type HealthComparison,
+  type W4Plan,
   splitEsppDeposits,
   projectEsppPurchases,
   findPaycheckItem,
   compareToHouseholds,
   findOpportunities,
+  planDuplicateRepair,
+  benchmarkKeyForCategory,
+  merchantSimilarity,
+  detectPriceIncrease,
+  planNextDollar,
+  calculateFreedom,
+  payByYear,
+  taxCheckup,
+  sideIncomeSetAside,
+  extraPrincipalOptions,
+  refinanceBreakEven,
+  type BillHistoryPoint,
+  type Debt,
+  type NextDollarStep,
+  type FreedomResult,
+  type PayYear,
+  type TaxCheckup,
+  type AmortizationResult,
+  type ExtraPrincipalResult,
+  type RefinanceResult,
   BLS_CE_2025,
   householdSizeKey,
   type EsppProjection,
@@ -93,8 +128,30 @@ export interface BillEstimateView {
   historySize: number;
 }
 
+/** Stock-income settings: where deposits come from, ESPP plan terms */
+export interface EquitySettings {
+  /** Words the user added to find deposits (e.g. "FIDELITY") */
+  extraSources: string[];
+  /** Sources the user said aren't stock income */
+  excludedSources: Array<{ key: string; label: string }>;
+  esppDiscount: number;
+  esppLookback: boolean;
+}
+
+export interface ManualGrantSettings {
+  symbol: string;
+  grantDate: Date;
+  totalShares: number;
+  firstVest: Date;
+  everyMonths: number;
+  vestCount: number;
+}
+
 export interface EquityView {
   source: string;
+  /** Every source counted */
+  sources: Array<{ key: string; label: string }>;
+  settings: EquitySettings;
   accountName: string;
   last12: number;
   prior12: number | null;
@@ -109,6 +166,11 @@ export interface EquityView {
   recentDeposits: Array<{ date: Date; amount: number }>;
   standInItems: Array<{ id: string; name: string; amount: number; frequency: string }>;
   rsu: {
+    /** etrade = imported export; manual = entered by hand */
+    origin: 'etrade' | 'manual';
+    manualGrants: ManualGrantSettings[];
+    /** Withholding the user set (manual schedules), else null */
+    withholdingRate: number | null;
     symbol: string;
     importedAt: Date;
     /** Dollars per share used for projections */
@@ -141,11 +203,132 @@ export interface EsppView {
 }
 
 export interface StoredRsuSchedule extends RsuSchedule {
+  origin?: 'etrade' | 'manual';
+  manualGrants?: ManualGrantSettings[];
   symbol: string;
   importedAt: Date;
   price: number;
   priceSource: 'export' | 'market';
   priceAsOf: Date;
+}
+
+export interface EatOutSettings {
+  /** Share of visits to swap for a home version (0..1) */
+  swapShare: number;
+  /** Home version's cost as a share of the restaurant price (0..1) */
+  homeCostShare: number;
+}
+
+export interface W4Settings {
+  /** Refund expected with today's withholding (cents; negative = owe); null = use history */
+  expectedRefund: number | null;
+  cushion: number;
+  currentStep3: number;
+  currentStep4c: number;
+}
+
+export interface W4View {
+  settings: W4Settings;
+  /** Refund suggested by your history (smaller of the last two years) */
+  fromHistory: number | null;
+  /** The refund used: entered, or from history */
+  expectedRefund: number | null;
+  paychecksPerYear: number;
+  plan: W4Plan | null;
+}
+
+export interface HealthSettings {
+  plans: HealthPlan[];
+  coverage: 'self' | 'family';
+  federalRate: number;
+  stateRate: number;
+  stateTaxesHsa: boolean;
+  payrollDeduction: boolean;
+  /** Expected eligible costs (cents); null = from your healthcare spending */
+  expectedCosts: number | null;
+  /** Merchant keys left out of the estimate (not eligible, e.g. gym or cosmetic) */
+  excludedMerchants: string[];
+}
+
+export interface HealthView {
+  settings: HealthSettings;
+  limits: { year: number; hsa: number; fsa: number; fsaCarryover: number };
+  /** Healthcare spending, last 12 months, by merchant (largest first) */
+  merchants: Array<{ key: string; name: string; amount: number; excluded: boolean }>;
+  /** Sum of the merchants not left out */
+  fromSpending: number;
+  expectedCosts: number;
+  comparison: HealthComparison | null;
+}
+
+export interface CashFlowSummary {
+  months: number;
+  windowStart: Date;
+  windowEnd: Date;
+  monthlyIncome: number;
+  monthlySpending: number;
+  /** Filed as Transfer/Savings etc.: moved, not spent (shown separately everywhere) */
+  monthlyTransfers: number;
+  spending: Array<{ categoryId: string; name: string; monthly: number }>;
+  essentialsMonthly: number;
+  uncategorizedMonthly: number;
+  subscriptionsMonthly: number;
+  cardInterestLast6: number;
+  sideIncomeLast12: number;
+  savings: Array<{ name: string; balance: number; interestLast12: number }>;
+  /** Imported-twice rows left out of these numbers until the repair is run */
+  duplicatesPending: number;
+}
+
+export interface GrowthProfileSettings {
+  employerMatchPct: number | null;
+  contributionPct: number | null;
+  hsaEligible: boolean | null;
+  investedBalance: number | null;
+  realReturn: number;
+  filingStatus: string | null;
+  /** Mortgage principal + interest per month (cents), without escrow */
+  mortgagePrincipalAndInterest: number | null;
+  refiRate: number | null;
+  refiTermMonths: number | null;
+  refiCosts: number | null;
+}
+
+export interface GrowthView {
+  profile: GrowthProfileSettings;
+  /** What Ledgr still needs to know */
+  unknowns: string[];
+  cashFlow: {
+    months: number;
+    monthlyIncome: number;
+    monthlySpending: number;
+    monthlyTransfers: number;
+    /** Income minus spending minus transfers */
+    monthlySurplus: number;
+    essentialsMonthly: number;
+    emergencyFund: number;
+  };
+  duplicatesPending: number;
+  /** Checking money not needed before payday (only when nothing is tight) */
+  idleCash: number;
+  nextDollar: NextDollarStep[];
+  freedom: FreedomResult;
+  payYears: PayYear[];
+  tax: TaxCheckup | null;
+  w4: W4View;
+  sideIncome: { income: number; low: number; high: number } | null;
+  eatOut: EatOutSwaps & { settings: EatOutSettings };
+  health: HealthView;
+  mortgage: {
+    name: string;
+    balance: number;
+    rate: number;
+    statedPayment: number;
+    principalAndInterest: number | null;
+    base: AmortizationResult | null;
+    extraOptions: ExtraPrincipalResult[];
+    refinance: RefinanceResult | null;
+  } | null;
 }
 
 export interface OpportunitiesResult {
@@ -220,6 +403,9 @@ export class MoneyServices {
   private estimatorsBuiltAt = 0;
   private equity: { summary: EquityIncomeSummary | null; builtAt: number } | null = null;
   private espp: EsppProjection | null = null;
+  private equityKinds: Map<string, 'rsu' | 'espp' | 'other'> | null = null;
+  private billHistories: Map<string, BillHistoryPoint[]> | null = null;
+  private dupCache: { ids: Set<string>; builtAt: number } | null = null;
 
   constructor(
     private db: BudgetDatabase,
@@ -378,6 +564,7 @@ export class MoneyServices {
   invalidateEstimates(): void {
     this.estimators = null;
     this.equity = null;
+    this.dupCache = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -396,6 +583,8 @@ export class MoneyServices {
         vests: raw.vests.map((v: { date: number }) => ({ ...v, date: new Date(v.date) })),
         importedAt: new Date(raw.importedAt),
         priceAsOf: new Date(raw.priceAsOf),
+        origin: raw.origin ?? 'etrade',
+        manualGrants: (raw.manualGrants ?? []).map((g: ManualGrantSettings) => ({ ...g, grantDate: new Date(g.grantDate), firstVest: new Date(g.firstVest) })),
       };
     } catch {
       return null;
@@ -405,7 +594,7 @@ export class MoneyServices {
   /** Replace the stored schedule (re-imports replace, never merge) */
   saveRsuSchedule(schedule: RsuSchedule, price: { price: number; source: 'export' | 'market'; asOf: Date }): StoredRsuSchedule {
     const symbol = schedule.grants.find(g => g.unvested > 0)?.symbol ?? schedule.grants[schedule.grants.length - 1]?.symbol ?? '';
-    const stored: StoredRsuSchedule = { ...schedule, symbol, importedAt: new Date(), price: price.price, priceSource: price.source, priceAsOf: price.asOf };
+    const stored: StoredRsuSchedule = { origin: 'etrade', ...schedule, symbol, importedAt: new Date(), price: price.price, priceSource: price.source, priceAsOf: price.asOf };
     this.db.setSetting('equity.rsuSchedule', JSON.stringify({
       ...stored,
       grants: stored.grants.map(g => ({ ...g, grantDate: g.grantDate.getTime() })),
@@ -415,6 +604,15 @@ export class MoneyServices {
     }));
     this.invalidateEstimates();
     return stored;
+  }
+
+  /** Grants entered by hand (brokers without a supported export) */
+  saveManualRsuSchedule(grants: ManualGrantSettings[], withholdingRate: number | null, price: { price: number; source: 'export' | 'market'; asOf: Date }): StoredRsuSchedule {
+    const clean: ManualGrantInput[] = grants
+      .filter(g => g.symbol && g.totalShares > 0 && g.vestCount > 0 && g.everyMonths > 0)
+      .map(g => ({ ...g, grantDate: new Date(g.grantDate), firstVest: new Date(g.firstVest) }));
+    const schedule = buildManualRsuSchedule(clean, { withholdingRate });
+    return this.saveRsuSchedule({ ...schedule, origin: 'manual', manualGrants: clean } as StoredRsuSchedule, price);
   }
 
   setRsuPrice(price: number, source: 'export' | 'market'): void {
@@ -427,14 +625,66 @@ export class MoneyServices {
     this.invalidateEstimates();
   }
 
+  private jsonSetting<T>(key: string, fallback: T): T {
+    try {
+      const v = JSON.parse(this.db.getSetting(key, ''));
+      return v ?? fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  getEquitySettings(): EquitySettings {
+    const discount = Number(this.db.getSetting('espp.discount', ''));
+    return {
+      extraSources: this.jsonSetting<string[]>('equity.extraSources', []),
+      excludedSources: this.jsonSetting<Array<{ key: string; label: string }>>('equity.excludedSources', []),
+      esppDiscount: Number.isFinite(discount) && discount >= 0 && discount <= 0.5 && this.db.getSetting('espp.discount', '') !== ''
+        ? discount : DEFAULT_ESPP_TERMS.discount,
+      esppLookback: this.db.getSetting('espp.lookback', 'yes') !== 'no',
+    };
+  }
+
+  setEquitySettings(p: { extraSources?: string[]; excludeSource?: { key: string; label: string }; includeSource?: string; esppDiscount?: number | null; esppLookback?: boolean }): EquitySettings {
+    const cur = this.getEquitySettings();
+    if (p.extraSources) {
+      const words = [...new Set(p.extraSources.map(w => w.trim()).filter(w => w.length >= 2 && w.length <= 60))].slice(0, 20);
+      this.db.setSetting('equity.extraSources', JSON.stringify(words));
+    }
+    if (p.excludeSource && !cur.excludedSources.some(e => e.key === p.excludeSource!.key)) {
+      this.db.setSetting('equity.excludedSources', JSON.stringify([...cur.excludedSources, p.excludeSource]));
+    }
+    if (p.includeSource) {
+      this.db.setSetting('equity.excludedSources', JSON.stringify(cur.excludedSources.filter(e => e.key !== p.includeSource)));
+    }
+    if (p.esppDiscount !== undefined) {
+      this.db.setSetting('espp.discount', p.esppDiscount == null ? '' : String(Math.min(0.5, Math.max(0, p.esppDiscount))));
+    }
+    if (p.esppLookback !== undefined) this.db.setSetting('espp.lookback', p.esppLookback ? 'yes' : 'no');
+    this.invalidateEstimates();
+    return this.getEquitySettings();
+  }
+
+  private equityMatch(): { pattern: RegExp; excludeSources: string[] } {
+    const st = this.getEquitySettings();
+    return { pattern: buildEquityPattern(st.extraSources), excludeSources: st.excludedSources.map(e => e.key) };
+  }
+
+  private esppTerms(): EsppTerms {
+    const st = this.getEquitySettings();
+    return { discount: st.esppDiscount, lookback: st.esppLookback };
+  }
+
   getEquitySummary(): EquityIncomeSummary | null {
     if (this.equity && Date.now() - this.equity.builtAt < LEARNER_TTL_MS) return this.equity.summary;
     const transactions = this.getTransactions();
     const schedule = this.getRsuSchedule();
-    let summary = summarizeEquityIncome(transactions);
+    const match = this.equityMatch();
+    let summary = summarizeEquityIncome(transactions, match);
     this.espp = null;
+    this.equityKinds = null;
     if (summary) {
-      const all = findEquityDeposits(transactions)?.deposits ?? summary.deposits;
+      const all = findEquityDeposits(transactions, match.pattern, match.excludeSources)?.deposits ?? summary.deposits;
       // 1. RSU sales: deposits that follow a vest in the imported schedule (calculated exactly)
       const vestTimes = schedule ? [...new Set(schedule.vests.map(v => v.date.getTime()))] : [];
       const isVestDeposit = (d: { date: Date }) => vestTimes.some(t => d.date.getTime() >= t && d.date.getTime() - t <= 14 * DAY_MS);
@@ -452,13 +702,14 @@ export class MoneyServices {
       const nonVest = all.filter(d => !rsuIds.has(d.id));
       const split = splitEsppDeposits(nonVest);
       const espp = split.purchaseMonths.length
-        ? projectEsppPurchases(nonVest, { contributionPerPeriod: this.esppContributionPerPeriod(split.purchaseMonths.length) })
+        ? projectEsppPurchases(nonVest, { contributionPerPeriod: this.esppContributionPerPeriod(split.purchaseMonths.length), terms: this.esppTerms() })
         : null;
       this.espp = espp;
       const esppIds = new Set((espp?.purchases ?? []).map(p => p.id));
+      this.equityKinds = new Map(all.map(d => [d.id, rsuIds.has(d.id) ? 'rsu' as const : esppIds.has(d.id) ? 'espp' as const : 'other' as const]));
 
       // 3. Anything else (vest deposits without a schedule, small transfers): learned by month
-      const residual = summarizeEquityIncome(transactions.filter(t => !rsuIds.has(t.id) && !esppIds.has(t.id)));
+      const residual = summarizeEquityIncome(transactions.filter(t => !rsuIds.has(t.id) && !esppIds.has(t.id)), match);
       const learned = (residual?.upcoming ?? []).map(u => ({ ...u, kind: 'learned' as const }));
 
       if (schedule || espp) {
@@ -506,7 +757,7 @@ export class MoneyServices {
   getEquityStandInIds(): Set<string> {
     const summary = this.getEquitySummary();
     if (!summary) return new Set();
-    return new Set(findEquityStandInItems(this.getRecurringItems(), summary.deposits));
+    return new Set(findEquityStandInItems(this.getRecurringItems(), summary.deposits, this.equityMatch().pattern));
   }
 
   /** Expected stock deposits for a forecast of these accounts */
@@ -546,8 +797,16 @@ export class MoneyServices {
       quarters.set(key, (quarters.get(key) ?? 0) + d.amount);
     }
     const accounts = new Map(this.db.getAccounts().map(a => [a.id, a.name]));
+    const labels = new Map<string, string>();
+    for (const t of this.getTransactions()) {
+      if (t.amount <= 0) continue;
+      const key = equitySourceKey(t.description);
+      if (summary.sources.includes(key) && !labels.has(key)) labels.set(key, cleanMerchantName(t.description, noise));
+    }
     return {
       source: cleanMerchantName(summary.source, noise),
+      sources: summary.sources.map(key => ({ key, label: labels.get(key) ?? key })),
+      settings: this.getEquitySettings(),
       accountName: accounts.get(summary.accountId) ?? '',
       last12: summary.last12,
       prior12: summary.prior12,
@@ -604,6 +863,9 @@ export class MoneyServices {
       };
     }
     return {
+      origin: s.origin ?? 'etrade',
+      manualGrants: s.manualGrants ?? [],
+      withholdingRate: s.withholdingRate ?? null,
       symbol: s.symbol,
       importedAt: s.importedAt,
       price: s.price,
@@ -642,13 +904,16 @@ export class MoneyServices {
       linkedByItem.set(p.recurringItemId, set);
     }
     const map = new Map<string, BillEstimator>();
+    const histories = new Map<string, BillHistoryPoint[]>();
     for (const item of this.getRecurringItems()) {
       if (!item.isActive) continue;
       const history = buildBillHistory(item, transactions, { linkedTransactionIds: linkedByItem.get(item.id), ignoreWords: noise });
+      histories.set(item.id, history);
       const est = buildBillEstimator(history, item.frequency);
       if (est) map.set(item.id, est);
     }
     this.estimators = map;
+    this.billHistories = histories;
     this.estimatorsBuiltAt = Date.now();
     return map;
   }
@@ -951,13 +1216,37 @@ export class MoneyServices {
     if (rate > 0 && rate < 0.2) this.db.setSetting('opportunities.highYieldRate', String(rate));
   }
 
-  getOpportunities(accounts: Array<{ id: string; name: string; type: string; balance: number }>): OpportunitiesResult {
+  // ---- One set of income/spending numbers for every page ----
+
+  /** Transactions the duplicate repair would remove (not yet confirmed): left out of totals */
+  private pendingDuplicateIds(): Set<string> {
+    if (this.dupCache && Date.now() - this.dupCache.builtAt < LEARNER_TTL_MS) return this.dupCache.ids;
+    const encrypted = new Set(this.db.getAccounts().filter(a => a.isEncrypted).map(a => a.id));
+    const plan = planDuplicateRepair(this.db.getTransactions().filter(t => !encrypted.has(t.accountId)), {
+      referenced: this.db.getReferencedTransactionIds(),
+      uncategorizedId: this.uncategorizedId(this.db.getCategories()),
+    });
+    const ids = new Set(plan.merges.map(m => m.removeId));
+    this.dupCache = { ids, builtAt: Date.now() };
+    return ids;
+  }
+
+  private cleanTransactions(): Transaction[] {
+    const dup = this.pendingDuplicateIds();
+    return this.getTransactions().filter(t => !dup.has(t.id));
+  }
+
+  /**
+   * Average monthly income and spending over the last 6 full months. Shared by
+   * the Dashboard suggestions and the Grow page so they always agree.
+   */
+  getCashFlow(accounts: Array<{ id: string; name: string; type: string; balance: number }>): CashFlowSummary {
     const now = new Date();
     const months = 6;
     const windowEnd = new Date(now.getFullYear(), now.getMonth(), 1);
     const windowStart = new Date(now.getFullYear(), now.getMonth() - months, 1);
     const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
-    const household = this.getHousehold();
+    const sixMonthsAgo = new Date(now.getTime() - 183 * DAY_MS);
 
     const categories = this.db.getCategories();
     const catById = new Map(categories.map(c => [c.id, c]));
@@ -967,17 +1256,22 @@ export class MoneyServices {
 
     const equity = this.getEquitySummary();
     const equityIds = new Set((equity?.deposits ?? []).map(d => d.id));
-    const transactions = this.getTransactions();
+    const transactions = this.cleanTransactions();
 
     const byCategory = new Map<string, number>();
     let excluded = 0;
     let uncategorized = 0;
     let income = 0;
+    let cardInterestLast6 = 0;
+    let sideIncomeLast12 = 0;
     for (const t of transactions) {
-      if (t.isHidden || t.isInternalTransfer) continue;
+      if (t.isHidden) continue;
       const d = new Date(t.date);
-      if (d < windowStart || d >= windowEnd) continue;
       const cat = t.categoryId ? catById.get(t.categoryId) : undefined;
+      if (t.amount < 0 && d >= sixMonthsAgo && /INTEREST CHARGE|FINANCE CHARGE/i.test(t.description)) cardInterestLast6 += -t.amount;
+      if (t.amount > 0 && d >= yearAgo && cat && /freelance|side|self.?employ|1099|consult/i.test(cat.name)) sideIncomeLast12 += t.amount;
+      if (t.isInternalTransfer) continue;
+      if (d < windowStart || d >= windowEnd) continue;
       const isUncat = !cat || cat.id === uncategorizedId;
       if (t.amount > 0) {
         if (equityIds.has(t.id) || cat?.type === 'income' || (isUncat && !/TRANSFER|TRNSFR/i.test(t.description))) income += t.amount;
@@ -996,9 +1290,9 @@ export class MoneyServices {
     const spending = [...byCategory]
       .filter(([id]) => id !== '__none' && id !== uncategorizedId)
       .map(([id, total]) => ({ categoryId: id, name: catById.get(id)?.name ?? 'Other', monthly: Math.round(Math.max(0, total) / months) }));
-
-    const comparison: HouseholdComparison[] = household.size ? compareToHouseholds(spending, household.size) : [];
-    const subscriptionsMonthly = spending.filter(c => /subscription/i.test(c.name)).reduce((s, c) => s + c.monthly, 0);
+    const essentials = spending
+      .filter(c => ['shelter', 'utilities', 'foodHome', 'healthcare', 'transportation'].includes(benchmarkKeyForCategory(c.name) ?? ''))
+      .reduce((s2, c) => s2 + c.monthly, 0);
 
     const savings = accounts
       .filter(a => a.type === 'savings' && a.balance > 0)
@@ -1007,32 +1301,87 @@ export class MoneyServices {
         balance: a.balance,
         interestLast12: transactions
           .filter(t => t.accountId === a.id && t.amount > 0 && /INTEREST/i.test(t.description) && new Date(t.date) >= yearAgo)
-          .reduce((s, t) => s + t.amount, 0),
+          .reduce((s2, t) => s2 + t.amount, 0),
       }));
 
-    const espp = this.espp;
-    const all = findOpportunities({
-      months,
-      monthlyIncome: Math.round(income / months),
-      monthlySpending: Math.round(spendingTotal / months),
-      comparison,
-      householdSize: household.size ?? 0,
-      pets: household.pets,
-      savings,
-      highYieldRate: this.getHighYieldRate(),
-      espp: espp ? { paychecksPerYear: this.paychecksPerYear() } : null,
-      uncategorizedMonthly: Math.round(uncategorized / months),
-      subscriptionsMonthly,
-      excludedMonthly: Math.round(excluded / months),
-    });
-    const dismissed = this.getDismissed();
     return {
-      household,
       months,
       windowStart,
       windowEnd,
       monthlyIncome: Math.round(income / months),
       monthlySpending: Math.round(spendingTotal / months),
+      monthlyTransfers: Math.round(excluded / months),
+      spending,
+      essentialsMonthly: essentials,
+      uncategorizedMonthly: Math.round(uncategorized / months),
+      subscriptionsMonthly: spending.filter(c => /subscription/i.test(c.name)).reduce((s2, c) => s2 + c.monthly, 0),
+      cardInterestLast6,
+      sideIncomeLast12,
+      savings,
+      duplicatesPending: this.pendingDuplicateIds().size,
+    };
+  }
+
+  /** Fixed-price bills that went up, and bills worth shopping around yearly */
+  private billWatch(): { priceIncreases: Array<{ name: string; previous: number; current: number; since: Date; perYear: number }>; shopAround: Array<{ name: string; annualCost: number }> } {
+    const estimators = this.getEstimators();
+    const histories = this.billHistories ?? new Map();
+    const noise = this.getNoiseWords();
+    const categories = new Map(this.db.getCategories().map(c => [c.id, c.name]));
+    const perYear: Record<string, number> = { weekly: 52, biweekly: 26, monthly: 12, quarterly: 4, yearly: 1, daily: 365 };
+    const priceIncreases: Array<{ name: string; previous: number; current: number; since: Date; perYear: number }> = [];
+    const shopAround: Array<{ name: string; annualCost: number }> = [];
+    for (const item of this.getRecurringItems()) {
+      if (!item.isActive || item.amount >= 0) continue;
+      const name = cleanMerchantName(item.description, noise);
+      const est = estimators.get(item.id);
+      const history = histories.get(item.id);
+      // Not usage-based bills: those rise and fall with the seasons
+      const usageBased = /utilit|electric|water|sewer|trash|garbage|\bgas\b|power|energy|city of|town of|county of/i.test(`${item.description} ${item.categoryId ? categories.get(item.categoryId) ?? '' : ''}`);
+      if (est && !usageBased && history) {
+        const inc = detectPriceIncrease(history);
+        if (inc && inc.since.getTime() > Date.now() - 365 * DAY_MS) {
+          priceIncreases.push({ name, previous: inc.previous, current: inc.current, since: inc.since, perYear: (inc.current - inc.previous) * (perYear[item.frequency] ?? 12) });
+        }
+      }
+      const cat = item.categoryId ? categories.get(item.categoryId) ?? '' : '';
+      if (/insurance|internet|cable|phone|mobile|wireless|\bins\b|cox|comcast|xfinity|verizon|t-mobile|at&t/i.test(`${item.description} ${cat}`)) {
+        shopAround.push({ name, annualCost: Math.abs(item.amount) * (perYear[item.frequency] ?? 12) });
+      }
+    }
+    return { priceIncreases, shopAround };
+  }
+
+  getOpportunities(accounts: Array<{ id: string; name: string; type: string; balance: number }>): OpportunitiesResult {
+    const household = this.getHousehold();
+    const cf = this.getCashFlow(accounts);
+    const comparison: HouseholdComparison[] = household.size ? compareToHouseholds(cf.spending, household.size) : [];
+    const watch = this.billWatch();
+    const all = findOpportunities({
+      months: cf.months,
+      monthlyIncome: cf.monthlyIncome,
+      monthlySpending: cf.monthlySpending,
+      comparison,
+      householdSize: household.size ?? 0,
+      pets: household.pets,
+      savings: cf.savings,
+      highYieldRate: this.getHighYieldRate(),
+      espp: this.espp ? { paychecksPerYear: this.paychecksPerYear(), discount: this.getEquitySettings().esppDiscount } : null,
+      uncategorizedMonthly: cf.uncategorizedMonthly,
+      subscriptionsMonthly: cf.subscriptionsMonthly,
+      excludedMonthly: cf.monthlyTransfers,
+      priceIncreases: watch.priceIncreases,
+      shopAround: watch.shopAround,
+      cardInterestLast6: cf.cardInterestLast6,
+    });
+    const dismissed = this.getDismissed();
+    return {
+      household,
+      months: cf.months,
+      windowStart: cf.windowStart,
+      windowEnd: cf.windowEnd,
+      monthlyIncome: cf.monthlyIncome,
+      monthlySpending: cf.monthlySpending,
       comparison,
       opportunities: all.filter(o => !(dismissed[o.id] && dismissed[o.id] > Date.now())),
       highYieldRate: this.getHighYieldRate(),
@@ -1042,6 +1391,268 @@ export class MoneyServices {
         url: BLS_CE_2025.url,
         typicalIncome: household.size ? BLS_CE_2025.incomeBeforeTaxes[householdSizeKey(household.size)] * 100 : null,
       },
+    };
+  }
+
+  // ---- Grow page: profile, next dollar, freedom, pay & taxes, mortgage ----
+
+  getGrowthProfile(): GrowthProfileSettings {
+    const num = (k: string) => {
+      const raw = this.db.getSetting(k, '');
+      const v = Number(raw);
+      return raw !== '' && Number.isFinite(v) ? v : null;
+    };
+    const hsa = this.db.getSetting('growth.hsaEligible', '');
+    return {
+      employerMatchPct: num('growth.employerMatchPct'),
+      contributionPct: num('growth.contributionPct'),
+      hsaEligible: hsa === '' ? null : hsa === 'yes',
+      investedBalance: num('growth.investedBalance'),
+      realReturn: num('growth.realReturn') ?? 0.05,
+      filingStatus: this.db.getSetting('growth.filingStatus', '') || null,
+      mortgagePrincipalAndInterest: num('growth.mortgagePI'),
+      refiRate: num('growth.refiRate'),
+      refiTermMonths: num('growth.refiTermMonths'),
+      refiCosts: num('growth.refiCosts'),
+    };
+  }
+
+  setGrowthProfile(p: Partial<GrowthProfileSettings>): GrowthProfileSettings {
+    const put = (k: string, v: number | string | null | undefined) => {
+      if (v === undefined) return;
+      this.db.setSetting(k, v === null ? '' : String(v));
+    };
+    put('growth.employerMatchPct', p.employerMatchPct);
+    put('growth.contributionPct', p.contributionPct);
+    if (p.hsaEligible !== undefined) put('growth.hsaEligible', p.hsaEligible === null ? null : p.hsaEligible ? 'yes' : 'no');
+    put('growth.investedBalance', p.investedBalance);
+    if (p.realReturn !== undefined && p.realReturn !== null && p.realReturn > -0.05 && p.realReturn < 0.15) put('growth.realReturn', p.realReturn);
+    put('growth.filingStatus', p.filingStatus);
+    put('growth.mortgagePI', p.mortgagePrincipalAndInterest);
+    put('growth.refiRate', p.refiRate);
+    put('growth.refiTermMonths', p.refiTermMonths);
+    put('growth.refiCosts', p.refiCosts);
+    return this.getGrowthProfile();
+  }
+
+  getEatOutSettings(): EatOutSettings {
+    const v = this.jsonSetting<Partial<EatOutSettings>>('growth.eatOut', {});
+    const share = (x: unknown, d: number) => (typeof x === 'number' && x >= 0 && x <= 1 ? x : d);
+    return { swapShare: share(v.swapShare, 0.5), homeCostShare: share(v.homeCostShare, 0.3) };
+  }
+
+  getW4Settings(): W4Settings {
+    const v = this.jsonSetting<Partial<W4Settings>>('growth.w4', {});
+    const n = (x: unknown, d: number) => (typeof x === 'number' && Number.isFinite(x) ? x : d);
+    return {
+      expectedRefund: typeof v.expectedRefund === 'number' ? v.expectedRefund : null,
+      cushion: Math.max(0, n(v.cushion, 30000)),
+      currentStep3: Math.max(0, n(v.currentStep3, 0)),
+      currentStep4c: Math.max(0, n(v.currentStep4c, 0)),
+    };
+  }
+
+  getHealthSettings(): HealthSettings {
+    const v = this.jsonSetting<Partial<HealthSettings>>('growth.health', {});
+    const rate = (x: unknown, d: number) => (typeof x === 'number' && x >= 0 && x < 0.6 ? x : d);
+    return {
+      plans: Array.isArray(v.plans) ? v.plans.slice(0, 3) : [],
+      coverage: v.coverage === 'family' ? 'family' : 'self',
+      federalRate: rate(v.federalRate, 0.22),
+      stateRate: rate(v.stateRate, 0),
+      stateTaxesHsa: !!v.stateTaxesHsa,
+      payrollDeduction: v.payrollDeduction !== false,
+      expectedCosts: typeof v.expectedCosts === 'number' && v.expectedCosts >= 0 ? v.expectedCosts : null,
+      excludedMerchants: Array.isArray(v.excludedMerchants) ? v.excludedMerchants : [],
+    };
+  }
+
+  setGrowthTools(p: { eatOut?: Partial<EatOutSettings>; w4?: Partial<W4Settings>; health?: Partial<HealthSettings> }): void {
+    if (p.eatOut) this.db.setSetting('growth.eatOut', JSON.stringify({ ...this.getEatOutSettings(), ...p.eatOut }));
+    if (p.w4) this.db.setSetting('growth.w4', JSON.stringify({ ...this.getW4Settings(), ...p.w4 }));
+    if (p.health) this.db.setSetting('growth.health', JSON.stringify({ ...this.getHealthSettings(), ...p.health }));
+  }
+
+  /** Dining transactions in the cash-flow window (and this month), duplicates left out */
+  private getEatOut(cf: CashFlowSummary): GrowthView['eatOut'] {
+    const settings = this.getEatOutSettings();
+    const dining = new Set(this.db.getCategories().filter(c => benchmarkKeyForCategory(c.name) === 'foodAway').map(c => c.id));
+    const rows = this.cleanTransactions()
+      .filter(t => !t.isHidden && !t.isInternalTransfer && t.categoryId && dining.has(t.categoryId))
+      .map(t => ({ date: new Date(t.date), amount: t.amount, description: t.description }));
+    const swaps = eatOutSwaps(rows, {
+      windowStart: cf.windowStart,
+      windowEnd: cf.windowEnd,
+      months: cf.months,
+      swapShare: settings.swapShare,
+      homeCostShare: settings.homeCostShare,
+      ignoreWords: this.getNoiseWords(),
+    });
+    return { ...swaps, settings };
+  }
+
+  private getHealthView(): HealthView {
+    const settings = this.getHealthSettings();
+    const now = new Date();
+    const lim = healthAccountLimits(now.getMonth() >= 9 ? now.getFullYear() + 1 : now.getFullYear()); // open enrollment plans next year
+    const limits = { year: lim.year, hsa: settings.coverage === 'family' ? lim.hsaFamily : lim.hsaSelf, fsa: lim.fsa, fsaCarryover: lim.fsaCarryover };
+    const yearAgo = new Date(now.getTime() - 365 * DAY_MS);
+    const healthCats = new Set(this.db.getCategories().filter(c => benchmarkKeyForCategory(c.name) === 'healthcare').map(c => c.id));
+    const noise = this.getNoiseWords();
+    const byMerchant = new Map<string, { name: string; amount: number }>();
+    for (const t of this.cleanTransactions()) {
+      if (t.isHidden || t.isInternalTransfer || !t.categoryId || !healthCats.has(t.categoryId) || new Date(t.date) < yearAgo) continue;
+      const key = merchantKey(t.description).toLowerCase() || t.description.toLowerCase();
+      const e = byMerchant.get(key) ?? { name: cleanMerchantName(t.description, noise), amount: 0 };
+      e.amount -= t.amount;
+      byMerchant.set(key, e);
+    }
+    const excluded = new Set(settings.excludedMerchants);
+    const merchants = [...byMerchant]
+      .filter(([, e]) => e.amount > 0)
+      .map(([key, e]) => ({ key, name: e.name, amount: e.amount, excluded: excluded.has(key) }))
+      .sort((a, b) => b.amount - a.amount);
+    const fromSpending = merchants.filter(m => !m.excluded).reduce((s2, m) => s2 + m.amount, 0);
+    const expectedCosts = settings.expectedCosts ?? fromSpending;
+    const usable = settings.plans.filter(pl => pl.name && pl.outOfPocketMax > 0);
+    const comparison = usable.length >= 2
+      ? compareHealthPlans({
+        plans: usable,
+        expectedCosts,
+        federalRate: settings.federalRate,
+        stateRate: settings.stateRate,
+        stateTaxesHsa: settings.stateTaxesHsa,
+        payrollDeduction: settings.payrollDeduction,
+        hsaLimit: limits.hsa,
+        fsaLimit: limits.fsa,
+      })
+      : null;
+    return { settings, limits, merchants: merchants.slice(0, 15), fromSpending, expectedCosts, comparison };
+  }
+
+  private getW4View(tax: TaxCheckup | null): W4View {
+    const settings = this.getW4Settings();
+    const fromHistory = expectedRefundFromHistory(tax);
+    const expectedRefund = settings.expectedRefund ?? fromHistory;
+    const paychecksPerYear = this.paychecksPerYear();
+    const plan = expectedRefund == null ? null : planW4Adjustment({
+      expectedRefund,
+      cushion: settings.cushion,
+      paychecksPerYear,
+      currentStep3: settings.currentStep3,
+      currentStep4c: settings.currentStep4c,
+    });
+    return { settings, fromHistory, expectedRefund, paychecksPerYear, plan };
+  }
+
+  getGrowth(
+    accounts: Array<{ id: string; name: string; type: string; balance: number }>,
+    liabilities: Array<{ name: string; type: string; balance: number; interestRate: number; monthlyPayment: number }>
+  ): GrowthView {
+    const profile = this.getGrowthProfile();
+    const cf = this.getCashFlow(accounts);
+    const surplus = cf.monthlyIncome - cf.monthlySpending - cf.monthlyTransfers;
+    const emergencyFund = cf.savings.reduce((s2, a) => s2 + a.balance, 0);
+
+    // Idle cash: only when checking is healthy (otherwise money should move the other way)
+    const plan = this.getSpendingPlan(accounts);
+    const idleCash = plan.plan.status === 'healthy' && !plan.savingsBackup
+      ? Math.max(0, Math.floor((plan.plan.safeToSpend - plan.plan.usualSpendingUntilPayday - 50000) / 5000) * 5000)
+      : 0;
+
+    const debts: Debt[] = [
+      ...liabilities.filter(l => l.balance > 0).map(l => ({ name: l.name, balance: l.balance, rate: l.interestRate ?? null })),
+      ...accounts.filter(a => a.type === 'credit' && a.balance < 0).map(a => ({ name: a.name, balance: -a.balance, rate: null })),
+    ];
+    const nextDollar = planNextDollar({
+      profile,
+      monthlySurplus: surplus,
+      emergencyFund,
+      monthlyEssentials: cf.essentialsMonthly,
+      debts,
+      cardInterestLast6: cf.cardInterestLast6,
+      esppFound: !!this.espp,
+      esppDiscount: this.getEquitySettings().esppDiscount,
+      highYieldRate: this.getHighYieldRate(),
+    });
+
+    const freedom = calculateFreedom({
+      annualSpending: (cf.monthlySpending + cf.monthlyTransfers) * 12,
+      annualSaving: surplus * 12,
+      annualIncome: cf.monthlyIncome * 12,
+      investedBalance: profile.investedBalance,
+      realReturn: profile.realReturn,
+    });
+
+    // Pay by year: paychecks + stock deposits by kind (duplicates left out)
+    const clean = this.cleanTransactions();
+    const paycheckItem = findPaycheckItem(this.getRecurringItems());
+    const salaryCats = new Set(this.db.getCategories().filter(c => /salary|payroll|wages|paycheck/i.test(c.name)).map(c => c.id));
+    const paychecks = clean
+      .filter(t => t.amount > 0 && !t.isHidden && (/PAYROLL|DIRECT DEP|DIR DEP|SALARY/i.test(t.description) ||
+        (t.categoryId && salaryCats.has(t.categoryId)) ||
+        (paycheckItem && merchantSimilarity(paycheckItem.description, t.description) >= 0.99)))
+      .map(t => ({ id: t.id, date: new Date(t.date), amount: t.amount }));
+    const kinds = this.equityKinds ?? new Map<string, 'rsu' | 'espp' | 'other'>();
+    const cleanIds = new Set(clean.map(t => t.id));
+    const stock = (this.getEquitySummary()?.deposits ?? [])
+      .filter(d => cleanIds.has(d.id))
+      .map(d => ({ id: d.id, date: d.date, amount: d.amount, kind: kinds.get(d.id) ?? ('other' as const) }));
+    const payYears = payByYear(paychecks, stock);
+
+    const tax = taxCheckup(clean.map(t => ({ date: new Date(t.date), amount: t.amount, description: t.description })));
+    const side = sideIncomeSetAside(cf.sideIncomeLast12);
+
+    // Mortgage: needs the principal-and-interest payment (the bank payment often includes escrow)
+    const m = liabilities.find(l => l.type === 'mortgage' && l.balance > 0);
+    let mortgage: GrowthView['mortgage'] = null;
+    if (m) {
+      const pi = profile.mortgagePrincipalAndInterest;
+      const extra = pi ? extraPrincipalOptions(m.balance, m.interestRate, pi) : null;
+      const refi = pi && profile.refiRate && profile.refiTermMonths && profile.refiCosts != null
+        ? refinanceBreakEven(m.balance, m.interestRate, pi, profile.refiRate, profile.refiTermMonths, profile.refiCosts)
+        : null;
+      mortgage = {
+        name: m.name,
+        balance: m.balance,
+        rate: m.interestRate,
+        statedPayment: m.monthlyPayment,
+        principalAndInterest: pi,
+        base: extra?.base ?? null,
+        extraOptions: extra?.options ?? [],
+        refinance: refi,
+      };
+    }
+
+    const unknowns: string[] = [];
+    if (profile.employerMatchPct == null || profile.contributionPct == null) unknowns.push('401(k) match and contribution');
+    if (profile.hsaEligible == null) unknowns.push('HSA eligibility');
+    if (profile.investedBalance == null) unknowns.push('retirement and investment balances');
+    if (m && !profile.mortgagePrincipalAndInterest) unknowns.push('mortgage principal & interest payment');
+
+    return {
+      profile,
+      unknowns,
+      cashFlow: {
+        months: cf.months,
+        monthlyIncome: cf.monthlyIncome,
+        monthlySpending: cf.monthlySpending,
+        monthlyTransfers: cf.monthlyTransfers,
+        monthlySurplus: surplus,
+        essentialsMonthly: cf.essentialsMonthly,
+        emergencyFund,
+      },
+      duplicatesPending: cf.duplicatesPending,
+      idleCash,
+      nextDollar,
+      freedom,
+      payYears,
+      tax,
+      w4: this.getW4View(tax),
+      sideIncome: side,
+      eatOut: this.getEatOut(cf),
+      health: this.getHealthView(),
+      mortgage,
     };
   }
 

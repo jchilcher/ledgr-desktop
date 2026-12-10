@@ -123,6 +123,12 @@ export function createMockApi() {
       ruleHealth: jest.fn().mockResolvedValue([]),
     },
 
+    growth: {
+      get: jest.fn().mockResolvedValue(null),
+      setProfile: jest.fn().mockResolvedValue({}),
+      setTools: jest.fn().mockResolvedValue(true),
+    },
+
     opportunities: {
       get: jest.fn().mockResolvedValue(null),
       dismiss: jest.fn().mockResolvedValue(true),
@@ -137,6 +143,9 @@ export function createMockApi() {
       refreshPrice: jest.fn().mockResolvedValue({ updated: false }),
       clearSchedule: jest.fn().mockResolvedValue(true),
       setEsppContribution: jest.fn().mockResolvedValue(true),
+      getSettings: jest.fn().mockResolvedValue({ extraSources: [], excludedSources: [], esppDiscount: 0.15, esppLookback: true }),
+      setSettings: jest.fn().mockResolvedValue({ extraSources: [], excludedSources: [], esppDiscount: 0.15, esppLookback: true }),
+      saveManualSchedule: jest.fn().mockResolvedValue({ saved: true, futureVests: 4 }),
     },
 
     spendingPlan: {

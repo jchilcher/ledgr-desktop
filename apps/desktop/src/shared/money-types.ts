@@ -95,9 +95,32 @@ export interface SpendingPlanResult {
   } | null;
 }
 
+export interface EquitySettings {
+  /** Words added to find deposits (e.g. "FIDELITY") */
+  extraSources: string[];
+  /** Sources marked as not stock income */
+  excludedSources: Array<{ key: string; label: string }>;
+  /** ESPP discount, 0..0.5 (most plans: 0.15) */
+  esppDiscount: number;
+  /** ESPP price is the lower of the offering-start and purchase-date prices */
+  esppLookback: boolean;
+}
+
+export interface ManualGrantSettings {
+  symbol: string;
+  grantDate: Date;
+  totalShares: number;
+  firstVest: Date;
+  everyMonths: number;
+  vestCount: number;
+}
+
 export interface EquityView {
   /** Where the deposits come from, e.g. "Mspbna Ach Trnsfr" */
   source: string;
+  /** Every source counted */
+  sources: Array<{ key: string; label: string }>;
+  settings: EquitySettings;
   accountName: string;
   /** Positive cents received in the last 12 months / the 12 before */
   last12: number;
@@ -118,6 +141,9 @@ export interface EquityView {
   standInItems: Array<{ id: string; name: string; amount: number; frequency: string }>;
   /** From an imported vesting schedule, if any */
   rsu: {
+    origin: 'etrade' | 'manual';
+    manualGrants: ManualGrantSettings[];
+    withholdingRate: number | null;
     symbol: string;
     importedAt: Date;
     price: number;
@@ -222,6 +248,149 @@ export interface OpportunitiesView {
   highYieldRate: number;
   /** typicalIncome: average pre-tax income for households this size (cents) */
   benchmark: { year: number; source: string; url: string; typicalIncome: number | null };
+}
+
+export interface GrowthProfileSettings {
+  /** Employer 401(k) match, % of pay; 0 = no match; null = unknown */
+  employerMatchPct: number | null;
+  contributionPct: number | null;
+  hsaEligible: boolean | null;
+  /** Retirement + investment balances (cents) */
+  investedBalance: number | null;
+  /** Assumed yearly return after inflation */
+  realReturn: number;
+  filingStatus: string | null;
+  mortgagePrincipalAndInterest: number | null;
+  refiRate: number | null;
+  refiTermMonths: number | null;
+  refiCosts: number | null;
+}
+
+export interface GrowthView {
+  profile: GrowthProfileSettings;
+  unknowns: string[];
+  cashFlow: {
+    months: number;
+    monthlyIncome: number;
+    monthlySpending: number;
+    monthlyTransfers: number;
+    monthlySurplus: number;
+    essentialsMonthly: number;
+    emergencyFund: number;
+  };
+  duplicatesPending: number;
+  idleCash: number;
+  nextDollar: Array<{ id: string; title: string; status: 'done' | 'todo' | 'unknown' | 'not-applicable'; detail: string }>;
+  freedom: {
+    fiNumber: number;
+    savingsRate: number;
+    investedBalance: number | null;
+    progress: number | null;
+    yearsToFreedom: number | null;
+    levers: Array<{ extraPerMonth: number; yearsToFreedom: number | null }>;
+  };
+  payYears: Array<{ year: number; regular: number; bonus: number; rsu: number; espp: number; otherStock: number; total: number; paychecks: number; typicalPaycheck: number; partial: boolean }>;
+  tax: { years: Array<{ year: number; refunds: number; payments: number }>; typicalNetRefund: number; perMonth: number; message: string } | null;
+  w4: W4View;
+  sideIncome: { income: number; low: number; high: number } | null;
+  eatOut: EatOutView;
+  health: HealthView;
+  mortgage: {
+    name: string;
+    balance: number;
+    rate: number;
+    statedPayment: number;
+    principalAndInterest: number | null;
+    base: { months: number; totalInterest: number; payoffDate: Date } | null;
+    extraOptions: Array<{ extraPerMonth: number; monthsSooner: number; interestSaved: number; payoffDate: Date }>;
+    refinance: { newPayment: number; monthlySavings: number; breakEvenMonths: number | null; currentInterest: number; newInterest: number } | null;
+  } | null;
+}
+
+export interface EatOutSettings {
+  /** Share of visits swapped for a home version (0..1) */
+  swapShare: number;
+  /** Home version's cost as a share of the restaurant price (0..1) */
+  homeCostShare: number;
+}
+
+export interface EatOutView {
+  months: number;
+  monthlyTotal: number;
+  visitsPerMonth: number;
+  places: Array<{ name: string; type: string; idea: string | null; monthly: number; visitsPerMonth: number; perVisit: number; thisMonth: number; savingsPerMonth: number }>;
+  savingsPerMonth: number;
+  swapShare: number;
+  homeCostShare: number;
+  thisMonth: { spent: number; usualByToday: number; dayOfMonth: number; daysInMonth: number };
+  settings: EatOutSettings;
+}
+
+export interface W4Settings {
+  /** Refund expected with today's withholding (cents; negative = owe); null = from history */
+  expectedRefund: number | null;
+  cushion: number;
+  /** W-4 Step 3 now (cents per year) */
+  currentStep3: number;
+  /** W-4 Step 4(c) now (cents per paycheck) */
+  currentStep4c: number;
+}
+
+export interface W4View {
+  settings: W4Settings;
+  fromHistory: number | null;
+  expectedRefund: number | null;
+  paychecksPerYear: number;
+  plan: { action: 'reduce' | 'increase' | 'none'; step3: number; step4c: number; perPaycheck: number; perYear: number } | null;
+}
+
+export interface HealthPlanSettings {
+  name: string;
+  kind: 'hdhp' | 'traditional';
+  /** Your share of premiums per year (cents) */
+  premiumPerYear: number;
+  deductible: number;
+  /** 0..1 */
+  coinsurance: number;
+  outOfPocketMax: number;
+  /** Employer HSA deposit per year (cents) */
+  employerHsa: number;
+}
+
+export interface HealthSettings {
+  plans: HealthPlanSettings[];
+  coverage: 'self' | 'family';
+  federalRate: number;
+  stateRate: number;
+  stateTaxesHsa: boolean;
+  payrollDeduction: boolean;
+  expectedCosts: number | null;
+  excludedMerchants: string[];
+}
+
+export interface HealthYearView {
+  premiums: number;
+  outOfPocket: number;
+  contribution: number;
+  taxSavings: number;
+  employerHsa: number;
+  net: number;
+}
+
+export interface HealthView {
+  settings: HealthSettings;
+  limits: { year: number; hsa: number; fsa: number; fsaCarryover: number };
+  merchants: Array<{ key: string; name: string; amount: number; excluded: boolean }>;
+  fromSpending: number;
+  expectedCosts: number;
+  comparison: {
+    results: Array<{ plan: HealthPlanSettings; account: 'HSA' | 'FSA'; expected: HealthYearView; bad: HealthYearView }>;
+    bestExpected: string | null;
+    bestBad: string | null;
+    breakEvenCosts: number | null;
+    hsaRate: number;
+    fsaRate: number;
+  } | null;
 }
 
 export interface DuplicateReport {

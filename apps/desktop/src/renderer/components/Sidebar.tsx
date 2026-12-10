@@ -67,6 +67,14 @@ const SavingsIcon = () => (
   </svg>
 );
 
+const GrowIcon = () => (
+  <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M10 18V9" />
+    <path d="M10 9c0-3 2-5 6-5 0 4-2 6-6 6" />
+    <path d="M10 12c0-2.5-1.7-4-5-4 0 3 1.7 4.5 5 4.5" />
+  </svg>
+);
+
 const NetWorthIcon = () => (
   <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 17l4-6 4 3 6-11" />
@@ -139,6 +147,7 @@ const navSections: NavSection[] = [
     items: [
       { id: 'budgets', label: 'Budgets', icon: <BudgetsIcon /> },
       { id: 'savings', label: 'Savings', icon: <SavingsIcon /> },
+      { id: 'grow', label: 'Grow', icon: <GrowIcon /> },
     ],
   },
   {

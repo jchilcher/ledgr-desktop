@@ -5,6 +5,7 @@ import MerchantReview from '../../components/MerchantReview';
 import DuplicateReviewModal from '../../components/DuplicateReviewModal';
 import EquityIncomeCard from '../../components/EquityIncomeCard';
 import OpportunitiesPanel from '../../components/OpportunitiesPanel';
+import GrowPage from '../../components/GrowPage';
 import RecurringItems from '../../components/RecurringItems';
 import { renderWithProviders } from '../helpers/render-helpers';
 import { setupWindowApi, cleanupWindowApi } from '../helpers/render-helpers';
@@ -391,5 +392,180 @@ describe('OpportunitiesPanel', () => {
     fireEvent.change(screen.getByLabelText('Pets'), { target: { value: '4' } });
     fireEvent.click(screen.getByTestId('household-save'));
     await waitFor(() => expect(api.opportunities.setHousehold).toHaveBeenCalledWith({ size: 3, pets: 4 }));
+  });
+});
+
+describe('GrowPage', () => {
+  let api: ReturnType<typeof setupWindowApi>;
+  beforeEach(() => { api = setupWindowApi(); });
+  afterEach(() => { cleanupWindowApi(); jest.clearAllMocks(); });
+
+  const growth = {
+    profile: { employerMatchPct: null, contributionPct: null, hsaEligible: null, investedBalance: null, realReturn: 0.05, filingStatus: null, mortgagePrincipalAndInterest: null, refiRate: null, refiTermMonths: null, refiCosts: null },
+    unknowns: ['401(k) match and contribution', 'HSA eligibility', 'retirement and investment balances', 'mortgage principal & interest payment'],
+    cashFlow: { months: 6, monthlyIncome: 828000, monthlySpending: 819900, monthlyTransfers: 80000, monthlySurplus: -71000, essentialsMonthly: 493200, emergencyFund: 729000 },
+    duplicatesPending: 0,
+    idleCash: 0,
+    nextDollar: [
+      { id: 'starter-fund', title: 'Starter emergency fund', status: 'done', detail: 'You have $7,000 saved.' },
+      { id: 'employer-match', title: '401(k) up to the employer match', status: 'unknown', detail: 'Tell Ledgr your employer match.' },
+    ],
+    freedom: { fiNumber: 267516000, savingsRate: -0.077, investedBalance: null, progress: null, yearsToFreedom: null, levers: [] },
+    payYears: [{ year: 2025, regular: 4593200, bonus: 800600, rsu: 0, espp: 1921400, otherStock: 2300700, total: 9615900, paychecks: 25, typicalPaycheck: 177800, partial: false }],
+    tax: { years: [{ year: 2025, refunds: 377600, payments: 0 }], typicalNetRefund: 458700, perMonth: 42500, message: 'You got $3,000 back in 2025...' },
+    sideIncome: null,
+    mortgage: { name: 'Mortgage', balance: 35260500, rate: 0.055, statedPayment: 241300, principalAndInterest: null, base: null, extraOptions: [], refinance: null },
+  };
+
+  it('shows the plan, flags unknowns, and asks for the mortgage P&I', async () => {
+    api.growth.get.mockResolvedValue(growth);
+    render(<GrowPage onNavigate={jest.fn()} />);
+    expect(await screen.findByTestId('next-dollar')).toHaveTextContent('about $600 a month more went out than came in');
+    expect(screen.getByTestId('step-employer-match')).toHaveTextContent('Tell us');
+    expect(screen.getByTestId('about-you')).toHaveTextContent('Still needed for exact answers');
+    expect(screen.getByTestId('freedom')).toHaveTextContent('$2,580,000');
+    expect(screen.getByTestId('freedom')).toHaveTextContent('Enter your balances above');
+    expect(screen.getByTestId('pay-taxes')).toHaveTextContent('$80,000');
+    expect(screen.getByTestId('mortgage')).toHaveTextContent('probably includes escrow');
+  });
+
+  it('saves what the user tells it', async () => {
+    api.growth.get.mockResolvedValue(growth);
+    render(<GrowPage onNavigate={jest.fn()} />);
+    fireEvent.change(await screen.findByLabelText('Employer match percent'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Contribution percent'), { target: { value: '6' } });
+    fireEvent.change(screen.getByLabelText('Invested balance'), { target: { value: '25000' } });
+    fireEvent.click(screen.getByTestId('save-profile'));
+    await waitFor(() => expect(api.growth.setProfile).toHaveBeenCalledWith(expect.objectContaining({ employerMatchPct: 4, contributionPct: 6, investedBalance: 2500000 })));
+  });
+});
+
+describe('Stock income for any broker', () => {
+  let api: ReturnType<typeof setupWindowApi>;
+  beforeEach(() => { api = setupWindowApi(); });
+  afterEach(() => { cleanupWindowApi(); jest.clearAllMocks(); });
+
+  const settings = { extraSources: [], excludedSources: [], esppDiscount: 0.15, esppLookback: true };
+
+  it('offers setup when no stock deposits are found: source words and grants by hand', async () => {
+    api.equity.get.mockResolvedValue(null);
+    render(<EquityIncomeCard />);
+    expect(await screen.findByTestId('equity-setup')).toHaveTextContent('Paid partly in company stock?');
+    fireEvent.change(screen.getByLabelText('Stock deposit words'), { target: { value: 'FIDELITY, ACME PLAN' } });
+    fireEvent.click(screen.getByTestId('stock-sources-save'));
+    await waitFor(() => expect(api.equity.setSettings).toHaveBeenCalledWith({ extraSources: ['FIDELITY', 'ACME PLAN'] }));
+
+    fireEvent.change(screen.getByLabelText('Grant 1 symbol'), { target: { value: 'acme' } });
+    fireEvent.change(screen.getByLabelText('Grant 1 shares'), { target: { value: '120' } });
+    fireEvent.change(screen.getByLabelText('Grant 1 first vest'), { target: { value: '2027-03-01' } });
+    fireEvent.change(screen.getByLabelText('Withholding percent'), { target: { value: '33' } });
+    fireEvent.click(screen.getByTestId('manual-vests-save'));
+    await waitFor(() => expect(api.equity.saveManualSchedule).toHaveBeenCalled());
+    const arg = api.equity.saveManualSchedule.mock.calls[0][0];
+    expect(arg.grants[0]).toMatchObject({ symbol: 'ACME', totalShares: 120, everyMonths: 3, vestCount: 12 });
+    expect(arg.grants[0].firstVest).toEqual(new Date(2027, 2, 1));
+    expect(arg.withholdingRate).toBeCloseTo(0.33);
+  });
+
+  it('uses the plan discount in the ESPP explanation and saves plan terms', async () => {
+    api.equity.get.mockResolvedValue({
+      source: 'Acme Stock Plan', sources: [{ key: 'acme stock plan', label: 'Acme Stock Plan' }], settings: { ...settings, esppDiscount: 0.1, esppLookback: false },
+      accountName: 'Checking', last12: 2000000, prior12: null, growth: 1, spread: 0.2,
+      upcoming: [], expectedNext12: 0, lowNext12: 0, highNext12: 0, backtestTotalError: null, byQuarter: [], recentDeposits: [], standInItems: [], rsu: null,
+      espp: { purchaseMonths: [5], basis: 'recent', contributionPerPaycheck: null, paychecksPerPeriod: 26, contributionPerPeriod: 900000, taxShare: 0, recentPurchases: [] },
+    });
+    render(<EquityIncomeCard />);
+    const espp = await screen.findByTestId('equity-espp');
+    expect(espp).toHaveTextContent('You buy at 90% of the purchase-day price');
+    expect(espp).toHaveTextContent('1.11×');
+    fireEvent.change(screen.getByLabelText('ESPP discount percent'), { target: { value: '5' } });
+    fireEvent.click(screen.getByTestId('espp-terms-save'));
+    await waitFor(() => expect(api.equity.setSettings).toHaveBeenCalledWith({ esppDiscount: 0.05, esppLookback: false }));
+    // Sources can be left out
+    expect(screen.getByTestId('stock-sources')).toHaveTextContent('Acme Stock Plan');
+    fireEvent.click(screen.getByText('not stock income'));
+    await waitFor(() => expect(api.equity.setSettings).toHaveBeenCalledWith({ excludeSource: { key: 'acme stock plan', label: 'Acme Stock Plan' } }));
+  });
+});
+
+describe('Grow tools', () => {
+  let api: ReturnType<typeof setupWindowApi>;
+  beforeEach(() => { api = setupWindowApi(); });
+  afterEach(() => { cleanupWindowApi(); jest.clearAllMocks(); });
+
+  const base = {
+    profile: { employerMatchPct: 4, contributionPct: 6, hsaEligible: null, investedBalance: null, realReturn: 0.05, filingStatus: null, mortgagePrincipalAndInterest: null, refiRate: null, refiTermMonths: null, refiCosts: null },
+    unknowns: [],
+    cashFlow: { months: 6, monthlyIncome: 900000, monthlySpending: 700000, monthlyTransfers: 0, monthlySurplus: 200000, essentialsMonthly: 400000, emergencyFund: 0 },
+    duplicatesPending: 0, idleCash: 0, nextDollar: [],
+    freedom: { fiNumber: 0, savingsRate: 0.2, investedBalance: null, progress: null, yearsToFreedom: null, levers: [] },
+    payYears: [], tax: null, sideIncome: null, mortgage: null,
+    w4: {
+      settings: { expectedRefund: null, cushion: 30000, currentStep3: 0, currentStep4c: 0 },
+      fromHistory: 377600, expectedRefund: 377600, paychecksPerYear: 26,
+      plan: { action: 'reduce', step3: 346500, step4c: 0, perPaycheck: 13300, perYear: 346500 },
+    },
+    eatOut: {
+      months: 6, monthlyTotal: 40000, visitsPerMonth: 12, savingsPerMonth: 14000, swapShare: 0.5, homeCostShare: 0.3,
+      thisMonth: { spent: 5000, usualByToday: 12000, dayOfMonth: 9, daysInMonth: 31 },
+      places: [{ name: 'Taco Spot', type: 'mexican', idea: 'Batch a bowl kit on Sunday', monthly: 20000, visitsPerMonth: 5, perVisit: 4000, thisMonth: 4000, savingsPerMonth: 7000 }],
+      settings: { swapShare: 0.5, homeCostShare: 0.3 },
+    },
+    health: {
+      settings: { plans: [], coverage: 'family', federalRate: 0.22, stateRate: 0, stateTaxesHsa: false, payrollDeduction: true, expectedCosts: null, excludedMerchants: [] },
+      limits: { year: 2027, hsa: 900000, fsa: 350000, fsaCarryover: 70000 },
+      merchants: [{ key: 'walgreens', name: 'Walgreens', amount: 150000, excluded: false }],
+      fromSpending: 150000, expectedCosts: 150000, comparison: null,
+    },
+  };
+
+  it('tells you what to put on the W-4', async () => {
+    api.growth.get.mockResolvedValue(base);
+    render(<GrowPage onNavigate={jest.fn()} />);
+    const plan = await screen.findByTestId('w4-plan');
+    expect(plan).toHaveTextContent('enter $2,700 in Step 3');
+    expect(plan).toHaveTextContent('Each paycheck grows by about $104');
+    fireEvent.change(screen.getByLabelText('Expected refund'), { target: { value: '6000' } });
+    fireEvent.click(screen.getByTestId('w4-save'));
+    await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ w4: { expectedRefund: 600000, cushion: 30000, currentStep3: 0, currentStep4c: 0 } }));
+  });
+
+  it('shows eat-out swaps with home ideas and this month\'s pace', async () => {
+    api.growth.get.mockResolvedValue(base);
+    render(<GrowPage onNavigate={jest.fn()} />);
+    const card = await screen.findByTestId('eat-out-swaps');
+    expect(card).toHaveTextContent('$400 a month');
+    expect(card).toHaveTextContent('saves about $140 a month ($1,680 a year)');
+    expect(screen.getByTestId('eat-out-place')).toHaveTextContent('Batch a bowl kit');
+    expect(screen.getByTestId('eat-out-month')).toHaveTextContent('$70 less than usual');
+    fireEvent.change(screen.getByLabelText('Share of visits to swap'), { target: { value: '0.75' } });
+    await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ eatOut: { swapShare: 0.75 } }));
+  });
+
+  it('compares health plans once both are entered', async () => {
+    const hdhp = { name: 'HDHP', kind: 'hdhp', premiumPerYear: 120000, deductible: 330000, coinsurance: 0.2, outOfPocketMax: 700000, employerHsa: 100000 };
+    const ppo = { name: 'PPO', kind: 'traditional', premiumPerYear: 180000, deductible: 100000, coinsurance: 0.2, outOfPocketMax: 400000, employerHsa: 0 };
+    const y = (premiums: number, outOfPocket: number, taxSavings: number, employerHsa: number) => ({ premiums, outOfPocket, contribution: 0, taxSavings, employerHsa, net: premiums + outOfPocket - taxSavings - employerHsa });
+    api.growth.get.mockResolvedValue({
+      ...base,
+      health: {
+        ...base.health,
+        settings: { ...base.health.settings, plans: [hdhp, ppo] },
+        comparison: {
+          results: [
+            { plan: hdhp, account: 'HSA', expected: y(120000, 150000, 16000, 100000), bad: y(120000, 700000, 193000, 100000) },
+            { plan: ppo, account: 'FSA', expected: y(180000, 110000, 35000, 0), bad: y(180000, 400000, 35000, 0) },
+          ],
+          bestExpected: 'HDHP', bestBad: 'PPO', breakEvenCosts: 450000, hsaRate: 0.2965, fsaRate: 0.2965,
+        },
+      },
+    });
+    render(<GrowPage onNavigate={jest.fn()} />);
+    const verdict = await screen.findByTestId('health-verdict');
+    expect(verdict).toHaveTextContent('In an expected year, HDHP costs less by $1,010');
+    expect(verdict).toHaveTextContent('PPO costs less by $180');
+    expect(verdict).toHaveTextContent('about $4,500 of medical bills');
+    fireEvent.click(screen.getByLabelText('Count Walgreens'));
+    await waitFor(() => expect(api.growth.setTools).toHaveBeenCalledWith({ health: expect.objectContaining({ excludedMerchants: ['walgreens'], coverage: 'family' }) }));
   });
 });

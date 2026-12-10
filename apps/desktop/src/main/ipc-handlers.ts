@@ -87,7 +87,7 @@ import {
 } from '@ledgr/core';
 import { priceStorage } from './storage/priceStorage';
 import { importTransactionsFromFile } from './import-handler';
-import { MoneyServices, MaintenanceSummary } from './money-services';
+import { MoneyServices, MaintenanceSummary, ManualGrantSettings } from './money-services';
 import { backupDatabase } from './database-backup';
 import { readXlsx } from './xlsx-reader';
 import { parseEtradeStockPlan, isEtradeStockPlanExport } from './brokerage-parsers/etrade-stock-plan-parser';
@@ -1016,6 +1016,22 @@ export class IPCHandlers {
       return true;
     });
 
+    secureHandle('growth:get', () => {
+      this.money.getEquitySummary();
+      const accounts = decryptEntityList(this.db, 'account', this.db.getAccounts(), this.currentUserId) as Account[];
+      const liabilities = decryptEntityList(this.db, 'manual_liability', this.db.getManualLiabilities(), this.currentUserId) as ManualLiability[];
+      return this.money.getGrowth(accounts, liabilities);
+    });
+
+    secureHandle('growth:setProfile', (_event, profile: Record<string, unknown>) => {
+      return this.money.setGrowthProfile(profile);
+    });
+
+    secureHandle('growth:setTools', (_event, tools: Parameters<MoneyServices['setGrowthTools']>[0]) => {
+      this.money.setGrowthTools(tools ?? {});
+      return true;
+    });
+
     secureHandle('household:set', (_event, h: { size?: number | null; pets?: number | null }) => {
       this.money.setHousehold(h);
       return this.money.getHousehold();
@@ -1076,6 +1092,33 @@ export class IPCHandlers {
     secureHandle('equity:setEsppContribution', (_event, centsPerPaycheck: number | null) => {
       this.money.setEsppContributionPerPaycheck(centsPerPaycheck);
       return true;
+    });
+
+    secureHandle('equity:getSettings', () => {
+      return this.money.getEquitySettings();
+    });
+
+    secureHandle('equity:setSettings', (_event, p: Parameters<MoneyServices['setEquitySettings']>[0]) => {
+      return this.money.setEquitySettings(p ?? {});
+    });
+
+    // Vesting schedule entered by hand, for brokers without a supported export
+    secureHandle('equity:saveManualSchedule', async (_event, input: { grants: ManualGrantSettings[]; withholdingRate: number | null; price?: number | null }) => {
+      const grants = (input?.grants ?? []).filter(g => g.symbol && g.totalShares > 0);
+      if (!grants.length) return { saved: false, error: 'Enter at least one grant with a symbol and share count.' };
+      const symbol = grants[0].symbol.toUpperCase();
+      let price = input.price && input.price > 0 ? input.price : 0;
+      let source: 'export' | 'market' = 'export';
+      if (!price) {
+        try {
+          const quote = await this.priceService.fetchPrice(symbol); // sends only the ticker
+          if (quote.price > 0) { price = quote.price / 100; source = 'market'; }
+        } catch { /* offline */ }
+      }
+      if (!price) return { saved: false, error: `Couldn’t fetch a price for ${symbol}. Enter the share price and save again.` };
+      const rate = input.withholdingRate != null && input.withholdingRate >= 0 && input.withholdingRate < 1 ? input.withholdingRate : null;
+      const stored = this.money.saveManualRsuSchedule(grants, rate, { price, source, asOf: new Date() });
+      return { saved: true, futureVests: stored.vests.filter(v => !v.paid).length };
     });
 
     secureHandle('equity:clearSchedule', () => {
@@ -4849,11 +4892,17 @@ export class IPCHandlers {
     ipcMain.removeHandler('opportunities:dismiss');
     ipcMain.removeHandler('opportunities:setHighYieldRate');
     ipcMain.removeHandler('household:set');
+    ipcMain.removeHandler('growth:get');
+    ipcMain.removeHandler('growth:setProfile');
     ipcMain.removeHandler('equity:retireStandIns');
     ipcMain.removeHandler('equity:importSchedule');
     ipcMain.removeHandler('equity:refreshPrice');
     ipcMain.removeHandler('equity:clearSchedule');
     ipcMain.removeHandler('equity:setEsppContribution');
+    ipcMain.removeHandler('equity:getSettings');
+    ipcMain.removeHandler('equity:setSettings');
+    ipcMain.removeHandler('equity:saveManualSchedule');
+    ipcMain.removeHandler('growth:setTools');
     ipcMain.removeHandler('recurring:getMaintenanceSummary');
     ipcMain.removeHandler('recurring:displayNames');
     ipcMain.removeHandler('accounts:freshness');

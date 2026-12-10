@@ -10,7 +10,8 @@ import type {
   BillEstimateView,
   EquityView,
   OpportunitiesView,
-} from './money-types';
+  GrowthView,
+  GrowthProfileSettings, EquitySettings, ManualGrantSettings, EatOutSettings, W4Settings, HealthSettings } from './money-types';
 import {
   BillPriority,
   Account,
@@ -1957,6 +1958,14 @@ export interface API {
     setHousehold: (h: { size?: number | null; pets?: number | null }) => Promise<{ size: number | null; pets: number | null }>;
   };
 
+  // ==================== Grow ====================
+  growth: {
+    get: () => Promise<GrowthView>;
+    setProfile: (profile: Partial<GrowthProfileSettings>) => Promise<GrowthProfileSettings>;
+    /** Eat-out swaps, FSA/HSA planner and W-4 tune-up inputs */
+    setTools: (tools: { eatOut?: Partial<EatOutSettings>; w4?: Partial<W4Settings>; health?: Partial<HealthSettings> }) => Promise<boolean>;
+  };
+
   // ==================== Stock-plan income ====================
   equity: {
     /** Learned stock-plan income (RSU/ESPP deposits), or null when none is found */
@@ -1970,6 +1979,11 @@ export interface API {
     clearSchedule: () => Promise<boolean>;
     /** ESPP contribution taken from each paycheck, in cents (null to clear) */
     setEsppContribution: (centsPerPaycheck: number | null) => Promise<boolean>;
+    /** Where stock deposits come from and ESPP plan terms (available even when nothing is found yet) */
+    getSettings: () => Promise<EquitySettings>;
+    setSettings: (p: { extraSources?: string[]; excludeSource?: { key: string; label: string }; includeSource?: string; esppDiscount?: number | null; esppLookback?: boolean }) => Promise<EquitySettings>;
+    /** Vesting schedule entered by hand (any broker); fetches the share price unless given */
+    saveManualSchedule: (input: { grants: ManualGrantSettings[]; withholdingRate: number | null; price?: number | null }) => Promise<{ saved: boolean; error?: string; futureVests?: number }>;
   };
 
   // ==================== Smart categorisation ====================

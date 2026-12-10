@@ -1306,6 +1306,13 @@ contextBridge.exposeInMainWorld('api', {
     setHousehold: (h: { size?: number | null; pets?: number | null }) => ipcRenderer.invoke('household:set', h),
   },
 
+  // ==================== Grow: next dollar, freedom, pay & taxes, mortgage ====================
+  growth: {
+    get: () => ipcRenderer.invoke('growth:get'),
+    setProfile: (profile: Record<string, unknown>) => ipcRenderer.invoke('growth:setProfile', profile),
+    setTools: (tools: Record<string, unknown>) => ipcRenderer.invoke('growth:setTools', tools),
+  },
+
   // ==================== Stock-plan income ====================
   equity: {
     get: () => ipcRenderer.invoke('equity:get'),
@@ -1314,6 +1321,9 @@ contextBridge.exposeInMainWorld('api', {
     refreshPrice: () => ipcRenderer.invoke('equity:refreshPrice'),
     clearSchedule: () => ipcRenderer.invoke('equity:clearSchedule'),
     setEsppContribution: (centsPerPaycheck: number | null) => ipcRenderer.invoke('equity:setEsppContribution', centsPerPaycheck),
+    getSettings: () => ipcRenderer.invoke('equity:getSettings'),
+    setSettings: (p: Record<string, unknown>) => ipcRenderer.invoke('equity:setSettings', p),
+    saveManualSchedule: (input: Record<string, unknown>) => ipcRenderer.invoke('equity:saveManualSchedule', input),
   },
 
   // ==================== Smart categorisation ====================
