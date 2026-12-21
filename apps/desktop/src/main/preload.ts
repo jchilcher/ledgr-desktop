@@ -96,6 +96,8 @@ contextBridge.exposeInMainWorld('api', {
       ipcRenderer.invoke('transactions:markAsTransfers', ids),
     findDuplicates: () => ipcRenderer.invoke('transactions:findDuplicates'),
     removeDuplicates: () => ipcRenderer.invoke('transactions:removeDuplicates'),
+    searchDuplicates: () => ipcRenderer.invoke('transactions:searchDuplicates'),
+    removeSelectedDuplicates: (removeIds: string[]) => ipcRenderer.invoke('transactions:removeSelectedDuplicates', removeIds),
   },
 
   // Category API

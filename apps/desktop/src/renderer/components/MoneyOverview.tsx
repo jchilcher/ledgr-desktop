@@ -66,9 +66,11 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
   const risk = spendingPlan?.risk;
   // Checking may run short, but savings can cover it: not an emergency
   const backup = spendingPlan?.savingsBackup ?? null;
-  const coveredBySavings = !!plan && plan.status !== 'healthy' && !!backup?.covers;
+  const coveredBySavings = !!plan && plan.status !== 'healthy' && !!backup?.covers && !backup.alreadyCounted;
+  // Savings is already in the numbers, but the money has to reach checking
+  const transfer = backup?.alreadyCounted ? backup : null;
   const statusColor = plan ? (coveredBySavings ? STATUS_COLOR.tight : STATUS_COLOR[plan.status]) : undefined;
-  const spendable = plan ? plan.breakdown.startingBalance : accounts.filter(a => a.type === 'checking').reduce((s, a) => s + a.balance, 0);
+  const spendable = plan ? plan.breakdown.startingBalance : accounts.reduce((s, a) => s + a.balance, 0);
 
   let paceText = '';
   if (pace.usual !== null) {
@@ -111,7 +113,7 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
           <div className="card-title">You have</div>
           <div className="card-value">{money(spendable)}</div>
           <div style={{ fontSize: 13, color: 'var(--color-text-muted)' }}>
-            to spend from {plan ? plan.breakdown.accounts.map(a => a.name).join(' + ') : 'checking'}
+            to spend from {plan ? plan.breakdown.accounts.map(a => a.name).join(' + ') : 'all accounts'}
           </div>
           {spendingPlan && (spendingPlan.setAside > 0 || spendingPlan.owedOnCards < 0) && (
             <div style={{ fontSize: 13, color: 'var(--color-text-muted)', marginTop: 6 }}>
@@ -184,6 +186,24 @@ export default function MoneyOverview({ accounts, transactions, spendingPlan, fr
             to pay your bills and keep your usual spending.
           </span>
           <button className="btn btn-secondary btn-sm" onClick={onOpenPlan}>See the plan</button>
+        </div>
+      )}
+
+      {transfer && (
+        <div
+          data-testid="checking-transfer-panel"
+          role="status"
+          style={{
+            marginTop: 'var(--space-3)', padding: '10px 14px', borderRadius: 'var(--radius-md)',
+            background: 'var(--color-warning-bg)', border: '1px solid var(--color-warning)',
+          }}
+        >
+          <strong>
+            Move about {money(transfer.needed)} from {transfer.accountNames.join(' + ')} to checking
+            {transfer.moveBy ? ` by ${shortDate(transfer.moveBy)}` : ''}
+          </strong>{' '}
+          to cover your bills and usual spending.
+          {!transfer.covers && ` ${transfer.accountNames.join(' + ')} only has ${money(transfer.available)}.`}
         </div>
       )}
 

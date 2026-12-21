@@ -94,6 +94,12 @@ function migrateFromLegacyDatabase(currentDbPath: string): void {
     return; // No legacy database found
   }
 
+  // An explicit --user-data-dir (e2e tests, throwaway profiles) must start empty,
+  // not pull in the user's real data
+  if (app.commandLine.hasSwitch('user-data-dir')) {
+    return;
+  }
+
   // Skip if the legacy path is the same as the current path (e.g., fresh install
   // where userData already matches the legacy location)
   if (path.resolve(legacyDbPath) === path.resolve(currentDbPath)) {

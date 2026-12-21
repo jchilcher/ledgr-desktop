@@ -1,7 +1,8 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import type { ElectronApplication, Page } from '@playwright/test';
 import * as path from 'path';
 import * as os from 'os';
+import { launchApp } from './launch';
 
 let electronApp: ElectronApplication;
 let window: Page;
@@ -16,7 +17,7 @@ test.describe('OFX/QFX Import', () => {
 
   test.beforeAll(async () => {
     // Launch Electron app
-    electronApp = await electron.launch({ args: ['.'] });
+    electronApp = await launchApp();
     window = await electronApp.firstWindow();
   });
 

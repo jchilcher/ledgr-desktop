@@ -83,6 +83,8 @@ import {
   matchTransaction,
   findTransferPairs,
   planDuplicateRepair,
+  findPossibleDuplicates,
+  mergeState,
   merchantNoiseWords,
 } from '@ledgr/core';
 import { priceStorage } from './storage/priceStorage';
@@ -487,6 +489,24 @@ export class IPCHandlers {
     });
   }
 
+  /** Exact repeats plus reworded look-alikes, for the user to pick from */
+  private searchDuplicates() {
+    const uncategorizedId = this.db.getCategories().find(c => c.name.toLowerCase() === 'uncategorized')?.id;
+    const encrypted = new Set(this.db.getAccounts().filter(a => a.isEncrypted).map(a => a.id));
+    const transactions = this.db.getTransactions().filter(t => !encrypted.has(t.accountId));
+    const byId = new Map(transactions.map(t => [t.id, t]));
+    const exact = this.planDuplicates().merges;
+    const pairs = [
+      ...exact.map(m => ({ keep: byId.get(m.keepId)!, remove: byId.get(m.removeId)!, confidence: 'exact' as const })),
+      ...findPossibleDuplicates(transactions, {
+        excludeIds: new Set(exact.flatMap(m => [m.keepId, m.removeId])),
+        referenced: this.db.getReferencedTransactionIds(),
+        uncategorizedId,
+      }),
+    ];
+    return { pairs, uncategorizedId };
+  }
+
   private planDuplicates() {
     const uncategorizedId = this.db.getCategories().find(c => c.name.toLowerCase() === 'uncategorized')?.id;
     // Encrypted accounts are left out: merging notes would write them unencrypted
@@ -864,6 +884,34 @@ export class IPCHandlers {
       const plan = this.planDuplicates();
       const { removed } = this.db.mergeDuplicateTransactions(plan.merges, plan.keeperUpdates);
       console.log(`[Duplicates] removed ${removed} duplicate transactions (backup: ${backupPath})`);
+      this.money.invalidateLearner();
+      this.money.invalidateEstimates();
+      this.generateRecurringPayments();
+      return { removed, backupPath };
+    });
+
+    secureHandle('transactions:searchDuplicates', () => {
+      const accounts = new Map(this.db.getAccounts().map(a => [a.id, a.name]));
+      return this.searchDuplicates().pairs.map(p => ({
+        removeId: p.remove.id,
+        confidence: p.confidence,
+        accountName: accounts.get(p.keep.accountId) ?? '',
+        amount: p.keep.amount,
+        keep: { date: p.keep.date, description: p.keep.description },
+        remove: { date: p.remove.date, description: p.remove.description },
+      }));
+    });
+
+    secureHandle('transactions:removeSelectedDuplicates', async (_event, removeIds: string[]) => {
+      const chosen = new Set(Array.isArray(removeIds) ? removeIds : []);
+      const backupPath = await backupDatabase(this.db.rawDb, 'pre-duplicate-cleanup');
+      // Search again so only rows that are still look-alikes can be removed
+      const { pairs, uncategorizedId } = this.searchDuplicates();
+      const picked = pairs.filter(p => chosen.has(p.remove.id));
+      const keeperUpdates = picked.flatMap(p => mergeState(p.keep, [p.remove], uncategorizedId) ?? []);
+      const { removed } = this.db.mergeDuplicateTransactions(
+        picked.map(p => ({ keepId: p.keep.id, removeId: p.remove.id })), keeperUpdates);
+      console.log(`[Duplicates] removed ${removed} selected duplicates (backup: ${backupPath})`);
       this.money.invalidateLearner();
       this.money.invalidateEstimates();
       this.generateRecurringPayments();
@@ -4860,6 +4908,8 @@ export class IPCHandlers {
     ipcMain.removeHandler('transactions:findTransferPairs');
     ipcMain.removeHandler('transactions:findDuplicates');
     ipcMain.removeHandler('transactions:removeDuplicates');
+    ipcMain.removeHandler('transactions:searchDuplicates');
+    ipcMain.removeHandler('transactions:removeSelectedDuplicates');
     ipcMain.removeHandler('transactions:markAsTransfers');
 
     ipcMain.removeHandler('categories:getAll');

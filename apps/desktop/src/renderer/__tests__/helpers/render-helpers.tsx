@@ -94,6 +94,8 @@ export function createMockApi() {
       markAsTransfers: jest.fn().mockResolvedValue(0),
       findDuplicates: jest.fn().mockResolvedValue({ rowsToRemove: 0, extraSpending: 0, extraIncome: 0, firstDate: null, lastDate: null, byMonth: {}, examples: [] }),
       removeDuplicates: jest.fn().mockResolvedValue({ removed: 0, backupPath: '' }),
+      searchDuplicates: jest.fn().mockResolvedValue([]),
+      removeSelectedDuplicates: jest.fn().mockResolvedValue({ removed: 0, backupPath: '' }),
     },
 
     categories: {

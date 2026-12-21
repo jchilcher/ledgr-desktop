@@ -7,6 +7,7 @@ import type {
   MaintenanceSummary,
   AccountFreshness,
   DuplicateReport,
+  DuplicateMatch,
   BillEstimateView,
   EquityView,
   OpportunitiesView,
@@ -327,6 +328,10 @@ export interface API {
     findDuplicates: () => Promise<DuplicateReport>;
     /** Back up, then remove the extra copies (keeping the user's edits). */
     removeDuplicates: () => Promise<{ removed: number; backupPath: string }>;
+    /** Exact and reworded look-alikes, for the user to review */
+    searchDuplicates: () => Promise<DuplicateMatch[]>;
+    /** Back up, then remove only the chosen extra copies */
+    removeSelectedDuplicates: (removeIds: string[]) => Promise<{ removed: number; backupPath: string }>;
   };
 
   categories: {

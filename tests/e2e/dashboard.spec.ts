@@ -1,12 +1,13 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { ElectronApplication, Page } from 'playwright';
+import { launchApp } from './launch';
 
 test.describe('Dashboard', () => {
   let electronApp: ElectronApplication;
   let page: Page;
 
   test.beforeAll(async () => {
-    electronApp = await electron.launch({ args: ['.'] });
+    electronApp = await launchApp();
     page = await electronApp.firstWindow();
     await page.waitForLoadState('domcontentloaded');
   });

@@ -375,6 +375,8 @@ export interface SpendingPlanResult {
 }
 
 export interface SavingsBackup {
+  /** Savings is already part of safe-to-spend; this is just the move to make */
+  alreadyCounted?: boolean;
   /** Positive cents in savings (accounts not counted as spendable) */
   available: number;
   /** Amount to move into checking to cover bills and usual spending until payday */
@@ -1064,6 +1066,38 @@ export class MoneyServices {
     return this.getSpendingPlanSettings();
   }
 
+  /**
+   * When savings is counted in the plan, bills and everyday spending still
+   * leave checking: how much to move there, and by when, so it doesn't run dry.
+   */
+  private checkingTransfer(
+    inPlan: Array<{ name: string; type: string; balance: number }>,
+    plan: SpendingPlan,
+    cushion: number,
+    everydayPerDay: number
+  ): SavingsBackup | null {
+    const checking = inPlan.filter(a => a.type === 'checking');
+    const savings = inPlan.filter(a => a.type === 'savings' && a.balance > 0);
+    if (!checking.length || !savings.length) return null;
+
+    // Same walk as the plan (usual spending counts from payday), checking only
+    let balance = checking.reduce((s, a) => s + a.balance, 0);
+    let low = balance;
+    let moveBy: Date | null = null;
+    let next = 0;
+    for (const day = new Date(plan.today); day <= plan.horizonEnd; day.setDate(day.getDate() + 1)) {
+      while (next < plan.flows.length && plan.flows[next].date <= day) balance += plan.flows[next++].amount;
+      if (plan.nextPayday && day >= plan.nextPayday.date) balance -= everydayPerDay;
+      low = Math.min(low, balance);
+      if (!moveBy && balance < cushion) moveBy = new Date(day);
+    }
+    if (!moveBy) return null;
+
+    const available = savings.reduce((s, a) => s + a.balance, 0);
+    const needed = Math.ceil((cushion - low) / 5000) * 5000; // round up to $50
+    return { available, needed, moveBy, covers: available >= needed, accountNames: savings.map(a => a.name), alreadyCounted: true };
+  }
+
   getSpendingPlan(
     accounts: Array<{ id: string; name: string; type: string; balance: number }>,
     options: { lookbackDays?: number } = {}
@@ -1071,8 +1105,8 @@ export class MoneyServices {
     const settings = this.getSpendingPlanSettings();
     const chosen = settings.accountIds.length
       ? accounts.filter(a => settings.accountIds.includes(a.id))
-      : accounts.filter(a => a.type === 'checking');
-    const spendable = chosen.length ? chosen : accounts.filter(a => a.type !== 'credit');
+      : accounts;
+    const spendable = chosen.length ? chosen : accounts;
     const spendableIds = new Set(spendable.map(a => a.id));
 
     const items = this.getRecurringItems();
@@ -1091,8 +1125,9 @@ export class MoneyServices {
       scopedItems,
       {
         lookbackDays: options.lookbackDays ?? 90,
-        // Card payments and savings sweeps leave these accounts too
-        includeInternalTransfers: true,
+        // With every account in view, moves between them net out. Otherwise
+        // card payments and savings sweeps do leave the accounts in view.
+        includeInternalTransfers: spendable.length < accounts.length,
         categoryTypes: Object.fromEntries(categories.map(c => [c.id, c.type])),
         amountFor,
         excludeTransactionIds: equity ? new Set(equity.deposits.map(d => d.id)) : undefined,
@@ -1115,10 +1150,15 @@ export class MoneyServices {
         dueDate: new Date(p.dueDate),
       }));
 
+    const settledPayments = this.allPayments()
+      .filter(p => p.status === 'paid' || p.status === 'skipped' || p.transactionId)
+      .map(p => ({ recurringItemId: p.recurringItemId, dueDate: new Date(p.dueDate) }));
+
     const plan = calculateSpendingPlan({
       accounts: spendable.map(a => ({ id: a.id, name: a.name, balance: a.balance })),
       recurringItems: items,
       duePayments,
+      settledPayments,
       everydaySpendingPerDay: everyday,
       cushion: settings.cushion,
       categoryNames,
@@ -1147,8 +1187,8 @@ export class MoneyServices {
     // Money is only "tight" if savings can't cover the gap
     const reserveAccounts = accounts.filter(a => !spendableIds.has(a.id) && a.type !== 'credit' && a.balance > 0);
     const available = reserveAccounts.reduce((s, a) => s + a.balance, 0);
-    let savingsBackup: SavingsBackup | null = null;
-    if (plan.status !== 'healthy' && available > 0) {
+    let savingsBackup: SavingsBackup | null = this.checkingTransfer(spendable, plan, settings.cushion, everyday);
+    if (!savingsBackup && plan.status !== 'healthy' && available > 0) {
       const gap = Math.max(0, plan.usualSpendingUntilPayday - plan.safeToSpend);
       const needed = Math.ceil(gap / 5000) * 5000; // round up to $50
       savingsBackup = {
@@ -1171,7 +1211,8 @@ export class MoneyServices {
       savingsBackup,
       settings,
       setAside: accounts.filter(a => !spendableIds.has(a.id) && a.type !== 'credit').reduce((s, a) => s + a.balance, 0),
-      owedOnCards: accounts.filter(a => a.type === 'credit').reduce((s, a) => s + Math.min(0, a.balance), 0),
+      // Cards in the plan are already subtracted from the starting balance
+      owedOnCards: accounts.filter(a => !spendableIds.has(a.id) && a.type === 'credit').reduce((s, a) => s + Math.min(0, a.balance), 0),
       everydaySpendingPerDay: everyday,
       bills,
     };
@@ -1556,8 +1597,10 @@ export class MoneyServices {
 
     // Idle cash: only when checking is healthy (otherwise money should move the other way)
     const plan = this.getSpendingPlan(accounts);
+    const savingsIds = new Set(this.db.getAccounts().filter(a => a.type === 'savings').map(a => a.id));
     const idleCash = plan.plan.status === 'healthy' && !plan.savingsBackup
-      ? Math.max(0, Math.floor((plan.plan.safeToSpend - plan.plan.usualSpendingUntilPayday - 50000) / 5000) * 5000)
+      ? Math.max(0, Math.floor((plan.plan.safeToSpend - plan.plan.usualSpendingUntilPayday - 50000
+        - plan.plan.breakdown.accounts.filter(a => savingsIds.has(a.id)).reduce((s, a) => s + a.balance, 0)) / 5000) * 5000)
       : 0;
 
     const debts: Debt[] = [

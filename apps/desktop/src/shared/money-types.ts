@@ -86,6 +86,8 @@ export interface SpendingPlanResult {
   expectedEquity: Array<{ date: Date; expected: number; low: number; high: number }>;
   /** When spending money runs short, whether savings can cover it */
   savingsBackup: {
+    /** Savings is already part of safe-to-spend; this is just the move to make */
+    alreadyCounted?: boolean;
     available: number;
     /** Amount to move into checking (positive cents) */
     needed: number;
@@ -391,6 +393,16 @@ export interface HealthView {
     hsaRate: number;
     fsaRate: number;
   } | null;
+}
+
+export interface DuplicateMatch {
+  /** The copy that would be removed */
+  removeId: string;
+  confidence: 'exact' | 'likely' | 'possible';
+  accountName: string;
+  amount: number;
+  keep: { date: Date; description: string };
+  remove: { date: Date; description: string };
 }
 
 export interface DuplicateReport {

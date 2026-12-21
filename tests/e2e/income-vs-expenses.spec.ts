@@ -1,20 +1,15 @@
-import { test, expect, _electron as electron } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { ElectronApplication, Page } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
+import { launchApp } from './launch';
 
 let electronApp: ElectronApplication;
 let page: Page;
 
 test.beforeAll(async () => {
-  // Clean up test database
-  const testDbPath = path.join(__dirname, '../../budget.db');
-  if (fs.existsSync(testDbPath)) {
-    fs.unlinkSync(testDbPath);
-  }
-
   // Launch Electron app
-  electronApp = await electron.launch({ args: ['.'] });
+  electronApp = await launchApp();
 
   // Get the first window
   page = await electronApp.firstWindow();
@@ -23,12 +18,6 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   await electronApp.close();
-
-  // Clean up test database
-  const testDbPath = path.join(__dirname, '../../budget.db');
-  if (fs.existsSync(testDbPath)) {
-    fs.unlinkSync(testDbPath);
-  }
 });
 
 test.describe('Income vs Expenses Visualization', () => {

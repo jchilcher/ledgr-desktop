@@ -6,6 +6,7 @@ import ReimbursementModal from './ReimbursementModal';
 import SplitTransactionModal from './SplitTransactionModal';
 import AttachmentPanel from './AttachmentPanel';
 import TransferMatchModal from './TransferMatchModal';
+import DuplicateSearchModal from './DuplicateSearchModal';
 import { toDateInputValue, parseDateInput, endOfDateInput } from '../../shared/dates';
 
 // Inline notes cell with click-to-edit behavior
@@ -159,6 +160,7 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
 
   // Transfer matching modal and its result notice
   const [showTransferModal, setShowTransferModal] = useState(false);
+  const [showDuplicateSearch, setShowDuplicateSearch] = useState(false);
   const [transferNotice, setTransferNotice] = useState<string | null>(null);
 
   // Add transaction modal
@@ -753,6 +755,14 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
             ⇄ Find Transfers
           </button>
           <button
+            onClick={() => setShowDuplicateSearch(true)}
+            className="btn btn-secondary"
+            title="Find transactions that were imported more than once"
+            data-testid="search-duplicates-btn"
+          >
+            Search for Duplicates
+          </button>
+          <button
             onClick={openAddModal}
             className="btn btn-primary"
             data-testid="add-transaction-btn"
@@ -782,6 +792,10 @@ const TransactionList: React.FC<TransactionListProps> = ({ accountId }) => {
             await loadData();
           }}
         />
+      )}
+
+      {showDuplicateSearch && (
+        <DuplicateSearchModal onClose={() => setShowDuplicateSearch(false)} onRemoved={loadData} />
       )}
 
       {/* Bulk Action Bar */}

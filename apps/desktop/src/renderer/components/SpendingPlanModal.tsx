@@ -119,7 +119,14 @@ export default function SpendingPlanModal({ result, accounts, onClose, onChanged
           <button className="modal-close" onClick={onClose} aria-label="Close">&times;</button>
         </div>
         <p style={{ marginTop: 0 }}>{plan.headline}</p>
-        {result.savingsBackup && result.savingsBackup.covers && (
+        {result.savingsBackup?.alreadyCounted && (
+          <p data-testid="plan-checking-transfer" style={{ marginTop: 0, padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--color-warning-bg)' }}>
+            Savings is counted here, but bills and spending leave checking. Move about {money(result.savingsBackup.needed)} from{' '}
+            {result.savingsBackup.accountNames.join(' + ')}
+            {result.savingsBackup.moveBy ? ` by ${day(result.savingsBackup.moveBy)}` : ''}.
+          </p>
+        )}
+        {result.savingsBackup && result.savingsBackup.covers && !result.savingsBackup.alreadyCounted && (
           <p data-testid="plan-savings-backup" style={{ marginTop: 0, padding: '8px 12px', borderRadius: 'var(--radius-md)', background: 'var(--color-warning-bg)' }}>
             Your {result.savingsBackup.accountNames.join(' + ')} ({money(result.savingsBackup.available)}) covers this.
             Move about {money(result.savingsBackup.needed)} to checking
@@ -237,7 +244,7 @@ export default function SpendingPlanModal({ result, accounts, onClose, onChanged
           <h4>Settings</h4>
           <div style={{ fontSize: 13, marginBottom: 6 }}>Count money in these accounts as spendable:</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
-            {accounts.filter(a => a.type !== 'credit').map(a => (
+            {accounts.map(a => (
               <label key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input type="checkbox" checked={selectedAccounts.has(a.id)} onChange={() => toggleAccount(a.id)} />
                 {a.name} <span className="muted">({a.type})</span>

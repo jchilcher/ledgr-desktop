@@ -3,29 +3,18 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 
+/**
+ * Give each test run its own empty userData directory. The tests must never
+ * touch the real Ledgr data folder. The returned function is the teardown.
+ */
 async function globalSetup(_config: FullConfig) {
-  // Clean up Electron userData directory before tests
-  // This ensures each test run starts with a fresh database
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ledgr-e2e-'));
+  // Workers inherit this; see launch.ts
+  process.env.LEDGR_E2E_USER_DATA = userDataDir;
 
-  // Electron stores data in different locations per platform
-  const platform = os.platform();
-  let userDataPath: string;
-
-  if (platform === 'darwin') {
-    userDataPath = path.join(os.homedir(), 'Library', 'Application Support', '@ledgr', 'desktop');
-  } else if (platform === 'win32') {
-    userDataPath = path.join(os.homedir(), 'AppData', 'Roaming', '@ledgr', 'desktop');
-  } else {
-    // Linux
-    userDataPath = path.join(os.homedir(), '.config', '@ledgr', 'desktop');
-  }
-
-  // Remove the database file if it exists
-  const dbPath = path.join(userDataPath, 'ledgr.db');
-
-  if (fs.existsSync(dbPath)) {
-    fs.unlinkSync(dbPath);
-  }
+  return async () => {
+    fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  };
 }
 
 export default globalSetup;

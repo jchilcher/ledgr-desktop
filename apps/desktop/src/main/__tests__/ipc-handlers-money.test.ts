@@ -101,12 +101,25 @@ describe('IPC Handlers - money features', () => {
     expect(overdue).toHaveLength(0)
   })
 
-  it('works out safe to spend until payday from checking only', async () => {
+  it('counts every account and says how much to move to checking', async () => {
+    const checking = ctx.db.createAccount(makeAccount({ name: 'Checking', type: 'checking', balance: 50000 }))
+    ctx.db.createAccount(makeAccount({ name: 'Savings', type: 'savings', balance: 1000000 }))
+    ctx.db.createRecurringItem(makeRecurringItem({ description: 'Rent', amount: -280000, accountId: checking.id, nextOccurrence: daysFromToday(10), startDate: daysFromToday(-20) }))
+
+    const result = await getHandler('spendingPlan:get')({}) as SpendingPlanResult
+    expect(result.plan.breakdown.startingBalance).toBe(1050000)
+    expect(result.setAside).toBe(0)
+    // $2,800 rent against $500 in checking, keeping the $100 cushion
+    expect(result.savingsBackup).toMatchObject({ alreadyCounted: true, needed: 240000, covers: true, accountNames: ['Savings'] })
+  })
+
+  it('works out safe to spend until payday from the chosen accounts', async () => {
     const checking = ctx.db.createAccount(makeAccount({ name: 'Checking', type: 'checking', balance: 50000 }))
     ctx.db.createAccount(makeAccount({ name: 'Savings', type: 'savings', balance: 1000000 }))
     ctx.db.createRecurringItem(makeRecurringItem({ description: 'Payroll', amount: 250000, frequency: 'biweekly', itemType: 'cashflow', enableReminders: false, accountId: checking.id, nextOccurrence: daysFromToday(5), startDate: daysFromToday(-9) }))
     ctx.db.createRecurringItem(makeRecurringItem({ description: 'Rent', amount: -280000, accountId: checking.id, nextOccurrence: daysFromToday(10), startDate: daysFromToday(-20) }))
 
+    await getHandler('spendingPlan:setSettings')({ accountIds: [checking.id] })
     const result = await getHandler('spendingPlan:get')({ lookbackDays: 90 }) as SpendingPlanResult
     expect(result.plan.breakdown.accounts.map(a => a.name)).toEqual(['Checking'])
     expect(result.setAside).toBe(1000000)
