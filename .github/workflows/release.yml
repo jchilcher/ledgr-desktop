@@ -2,11 +2,11 @@ name: Release
 # NOTE: Build jobs use self-hosted runners available only to repository maintainers.
 # PRs are validated by ci.yml on GitHub-hosted runners.
 # macOS builds are disabled — no self-hosted mac runner available.
+# Tag pushes no longer trigger this: releases are built locally and uploaded by
+# hand. To run it, use "Run workflow" and pick the release tag as the ref.
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: write
