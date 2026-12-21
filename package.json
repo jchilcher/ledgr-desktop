@@ -27,7 +27,9 @@
     "test:all": "npm run test && npm run test:e2e",
     "lint": "npm run lint -w @ledgr/desktop",
     "lint:fix": "npm run lint:fix -w @ledgr/desktop",
-    "clean": "rm -rf node_modules packages/*/node_modules apps/*/node_modules packages/*/dist apps/*/dist"
+    "verify": "npm run build:core && npm run build:db && npm run lint && npm run test:core && npm run test:electron -w @ledgr/desktop && npm run build:desktop",
+    "release:win": "npm run verify && npm exec -w @ledgr/desktop -- electron-builder --win --publish never",
+    "clean":"rm -rf node_modules packages/*/node_modules apps/*/node_modules packages/*/dist apps/*/dist"
   },
   "keywords": [
     "budget",
