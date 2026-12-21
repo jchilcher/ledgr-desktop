@@ -2,6 +2,19 @@
 
 All notable changes to Ledgr will be documented in this file.
 
+## [1.0.9] - 2026-12-21
+
+### Added
+
+- **Search for Duplicates** — A new button on the Transactions page lists transactions that look imported twice, including copies where the bank worded the description differently. Each match shows both copies; close matches start ticked, and ones with dates a few days apart start unticked for you to check. Your data is backed up first, and only the copies you tick are removed, keeping categories and notes.
+- **Move money to checking** — When savings is part of your spending plan, the Dashboard and spending plan say how much to move from savings to checking, and by when, so checking doesn't run dry before payday.
+
+### Changed
+
+- **Spending plan counts every account** by default, including savings and credit cards. You can still choose which accounts count in the plan's settings.
+- **Bills already paid** (or skipped) before their due date are no longer counted again in safe-to-spend.
+- **Eat-out swaps** show each place's type, and home-cooking ideas are hidden until you choose to show them.
+
 ## [1.0.8] - 2026-12-09
 
 ### Added
